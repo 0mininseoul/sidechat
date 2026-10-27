@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Sidechat",
+  "version": "0.1.1",
+  "description": "독립적인 읽기 전용 사이드바. 가상 대화와 현재 화면에 보이는 목록의 미리보기를 로컬에서 표시합니다.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_title": "Sidechat 열기/닫기 (⌘K)",
+    "default_icon": {
+      "16": "icons/roomside-16.png",
+      "32": "icons/roomside-32.png",
+      "48": "icons/roomside-48.png",
+      "128": "icons/roomside-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/roomside-16.png",
+    "32": "icons/roomside-32.png",
+    "48": "icons/roomside-48.png",
+    "128": "icons/roomside-128.png"
+  },
+  "background": {
+    "service_worker": "src/background.mjs",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5TDhXy1+q+gEbIzT9q9d1MItluzHIMSQKEKh1ZilfFM0Qw+JP24GDGNyhYHXww4cgZsB37WPyxjKZdwu7R9d6/J4cYvHAbABxLph0CuTcUtccIYDLYJvs1A6G/yLRb1xSagQy08+3qZkllclbGMJBeEzldrH7UpDkLpKUms1DH2N6LfBBu1yM/NCMEITCodqhCKyCR9gzjbTGq90jB3DjYQgHao1NyaQxYUxN6eUEk6H9dMYfGrJW4MHRMHqCinRWMNx/KH6ScYHt5h5fz0z9in4rvN6DNZ+XnE3H+K6Fc8RCMPww2YCauEY8zYnnYr2bPppvhszwQaTys2nsYNoqwIDAQAB",
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+K",
+        "mac": "Command+K"
+      },
+      "description": "Sidechat 열기/닫기"
+    }
+  }
+}

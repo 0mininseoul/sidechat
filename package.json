@@ -1,0 +1,16 @@
+{
+  "name": "sidechat-local-prototype",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "test:frontend": "node --test extension/tests/*.test.mjs",
+    "test:installer": "python3 -m unittest discover -s tests -p 'test_*.py'",
+    "register-host": "python3 scripts/install_host.py",
+    "test:host": "python3 -m unittest discover -s host/tests -v",
+    "test:interop": "node --test tests/native-interop.test.mjs",
+    "test": "npm run test:frontend && npm run test:installer && npm run test:host && npm run test:interop",
+    "preview": "python3 scripts/preview.py"
+  }
+}

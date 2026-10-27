@@ -1,0 +1,13 @@
+# Generated binaries, diagnostics and caches stay local. Public identity is source input.
+build/*
+!build/identity.json
+host/.build/
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+.env
+.env.*
+
+# Local working ledger; maintained handoff is docs/HANDOFF.ko.md.
+progress.md

@@ -1,0 +1,191 @@
+import json
+import pathlib
+import struct
+import subprocess
+import unittest
+
+HOST = pathlib.Path(__file__).resolve().parents[1]
+BUILD = HOST / '.build'
+ORIGIN = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'
+
+
+def frame(value):
+    data = value if isinstance(value, bytes) else json.dumps(value).encode()
+    return struct.pack('<I', len(data)) + data
+
+
+def decode_frames(raw):
+    result = []
+    while raw:
+        if len(raw) < 4:
+            raise AssertionError('unframed stdout')
+        size = struct.unpack('<I', raw[:4])[0]
+        if not 0 < size <= 65536 or len(raw) < size + 4:
+            raise AssertionError('invalid output frame')
+        result.append(json.loads(raw[4:4 + size]))
+        raw = raw[4 + size:]
+    return result
+
+
+class HostTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        BUILD.mkdir(exist_ok=True)
+        (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigin = "' + ORIGIN + '"\n')
+        cls.binary = BUILD / 'test-host'
+        sources = sorted((HOST / 'Sources').glob('*.swift'))
+        command = ['swiftc', '-module-cache-path', str(BUILD / 'module-cache'), '-o', str(cls.binary)]
+        command += [str(path) for path in sources] + [str(BUILD / 'TestOrigin.swift')]
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            raise AssertionError('host cannot compile yet: ' + result.stderr)
+
+    def run_host(self, raw, origin=ORIGIN):
+        result = subprocess.run([str(self.binary), origin], input=raw, capture_output=True, timeout=8)
+        self.assertEqual(result.stderr, b'')
+        return decode_frames(result.stdout), result.returncode
+
+    def request(self, **overrides):
+        value = {'version': 1, 'id': 'test-1', 'command': 'hello'}
+        value.update(overrides)
+        return value
+
+    def test_hello(self):
+        messages, code = self.run_host(frame(self.request()))
+        self.assertEqual(code, 0)
+        self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
+            'readOnly': True, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats']}}])
+
+    def test_mock(self):
+        messages, _ = self.run_host(frame(self.request(command='getMockChats')))
+        data = messages[0]['data']
+        self.assertEqual(data['source'], 'mock')
+        self.assertEqual([c['id'] for c in data['chats']], ['mock-1', 'mock-2', 'mock-3'])
+        self.assertTrue(data['partial'])
+        for chat in data['chats']:
+            self.assertEqual(set(chat), {'id', 'title', 'preview', 'time', 'unreadCount', 'isSelf'})
+
+    def test_origin_denied_before_request_processing(self):
+        messages, code = self.run_host(frame(self.request()), 'chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/')
+        self.assertNotEqual(code, 0)
+        self.assertEqual(messages[0]['error']['code'], 'ORIGIN_DENIED')
+        self.assertIsNone(messages[0]['id'])
+
+    def test_missing_and_extra_origin_arguments(self):
+        for arguments in [[], [ORIGIN, 'extra'], [ORIGIN + '\n']]:
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([str(self.binary)] + arguments, input=frame(self.request()), capture_output=True, timeout=5)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(decode_frames(result.stdout)[0]['error']['code'], 'ORIGIN_DENIED')
+
+    def test_exact_frame_size_boundary(self):
+        payload = json.dumps(self.request()).encode()
+        payload += b' ' * (65536 - len(payload))
+        messages, code = self.run_host(frame(payload))
+        self.assertEqual(code, 0)
+        self.assertTrue(messages[0]['ok'])
+
+    def test_origin_requires_exact_trailing_slash(self):
+        messages, _ = self.run_host(frame(self.request()), ORIGIN[:-1])
+        self.assertEqual(messages[0]['error']['code'], 'ORIGIN_DENIED')
+
+    def test_empty_input_is_clean_exit(self):
+        self.assertEqual(self.run_host(b''), ([], 0))
+
+    def test_partial_header(self):
+        messages, _ = self.run_host(b'\x20\x00')
+        self.assertEqual(messages[0]['error']['code'], 'FRAME_INVALID')
+
+    def test_partial_payload(self):
+        messages, _ = self.run_host(struct.pack('<I', 9) + b'{}')
+        self.assertEqual(messages[0]['error']['code'], 'FRAME_INVALID')
+
+    def test_oversized_frame(self):
+        messages, _ = self.run_host(struct.pack('<I', 65537))
+        self.assertEqual(messages[0]['error']['code'], 'FRAME_TOO_LARGE')
+
+    def test_empty_frame(self):
+        messages, _ = self.run_host(struct.pack('<I', 0))
+        self.assertEqual(messages[0]['error']['code'], 'FRAME_INVALID')
+
+    def test_malformed_json_never_echoes_content(self):
+        messages, _ = self.run_host(frame(b'{secret-private-text'))
+        self.assertEqual(messages[0]['error']['code'], 'JSON_INVALID')
+        self.assertNotIn('secret-private-text', json.dumps(messages))
+        self.assertIsNone(messages[0]['id'])
+
+    def test_invalid_utf8(self):
+        messages, _ = self.run_host(frame(b'\xff'))
+        self.assertEqual(messages[0]['error']['code'], 'JSON_INVALID')
+
+    def test_duplicate_keys_rejected(self):
+        messages, _ = self.run_host(frame(b'{"version":1,"id":"first","id":"second","command":"hello"}'))
+        self.assertEqual(messages[0]['error']['code'], 'JSON_INVALID')
+        self.assertIsNone(messages[0]['id'])
+
+    def test_escaped_duplicate_keys_rejected(self):
+        payload = b'{"version":1,"id":"first","\\u0069d":"second","command":"hello"}'
+        messages, _ = self.run_host(frame(payload))
+        self.assertEqual(messages[0]['error']['code'], 'JSON_INVALID')
+        self.assertIsNone(messages[0]['id'])
+
+    def test_unknown_and_missing_keys(self):
+        invalid = [self.request(script='danger'), {'version': 1, 'id': 'test-1'}, [], 1,
+                   {'version': 1, 'id': 'test-1', 'command': 'hello', 'params': {}}]
+        for value in invalid:
+            with self.subTest(value=value):
+                messages, _ = self.run_host(frame(value))
+                self.assertEqual(messages[0]['error']['code'], 'REQUEST_INVALID')
+
+    def test_ids_rejected_without_echo(self):
+        for value in ['', 'x' * 65, 'bad\nsecret', 'test-1\n', 'test-1\r', 'é', 'space id', 1, None, True]:
+            with self.subTest(value=value):
+                messages, _ = self.run_host(frame(self.request(id=value)))
+                self.assertEqual(messages[0]['error']['code'], 'REQUEST_INVALID')
+                self.assertIsNone(messages[0]['id'])
+
+    def test_version_exact(self):
+        for value in [0, 2, '1', True, None, 1.0]:
+            with self.subTest(value=value):
+                messages, _ = self.run_host(frame(self.request(version=value)))
+                self.assertEqual(messages[0]['error']['code'], 'VERSION_UNSUPPORTED')
+
+    def test_commands_allowlist(self):
+        for value in ['open', 'sendMessage', 'getChats', '', 1, None]:
+            with self.subTest(value=value):
+                messages, _ = self.run_host(frame(self.request(command=value)))
+                self.assertEqual(messages[0]['error']['code'], 'COMMAND_UNSUPPORTED')
+                if value not in ['', None]:
+                    self.assertNotIn(str(value), messages[0]['error']['message'])
+
+    def test_multiple_frames(self):
+        messages, _ = self.run_host(frame(self.request(id='one')) + frame(self.request(id='two')))
+        self.assertEqual([message['id'] for message in messages], ['one', 'two'])
+
+    def test_request_limit(self):
+        messages, code = self.run_host(frame(self.request()) * 65)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(messages), 65)
+        self.assertEqual(messages[-1]['error']['code'], 'REQUEST_LIMIT')
+
+    def test_bad_json_followed_by_valid_request(self):
+        messages, _ = self.run_host(frame(b'{invalid') + frame(self.request()))
+        self.assertEqual(messages[0]['error']['code'], 'JSON_INVALID')
+        self.assertTrue(messages[1]['ok'])
+
+    def test_incomplete_frame_times_out(self):
+        process = subprocess.Popen([str(self.binary), ORIGIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdin.write(b'\x20')
+        process.stdin.flush()
+        process.wait(timeout=6)
+        messages = decode_frames(process.stdout.read())
+        self.assertEqual(messages[0]['error']['code'], 'FRAME_TIMEOUT')
+        self.assertEqual(process.stderr.read(), b'')
+        process.stdin.close()
+        process.stdout.close()
+        process.stderr.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

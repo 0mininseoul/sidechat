@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sidechat · 읽기 전용</title>
+  <link rel="icon" href="icons/roomside-32.png">
+  <link rel="stylesheet" href="src/sidepanel.css">
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <div class="brand"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 28 28"><path d="M6 23V6h11v17M4 23h20M17 10h5v13M10 11h3m-3 5h3"/><circle cx="21" cy="6" r="3"/></svg><h1>Sidechat</h1><span class="beta">개인용 시험판</span></div>
+      <div class="header-actions"><span class="readonly-tag"><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="4" y="7" width="8" height="6" rx="2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>읽기 전용</span><button id="open-sidepanel" class="panel-open-button" type="button" aria-label="Sidechat 사이드바 열기" title="Sidechat 사이드바 열기" hidden><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12 4v12m2-8h1m-1 4h1"/></svg></button></div>
+    </header>
+
+    <div class="source-switch" role="group" aria-label="표시할 데이터">
+      <button id="mock-source" class="source-button" type="button" aria-pressed="true">샘플 대화<span>DEMO</span></button>
+      <button id="visible-source" class="source-button" type="button" aria-pressed="false">실제 목록</button>
+    </div>
+
+    <section class="connection" aria-label="보조 프로그램 연결">
+      <div class="connection-label"><span id="connection-dot" class="status-dot"></span><span id="connection-status" role="status" aria-live="polite">로컬 샘플 · 호스트 미연결</span></div>
+      <button id="connect" type="button" class="quiet-button">연결</button>
+    </section>
+
+    <div id="safe-error" class="error-note" role="alert" hidden></div>
+
+    <section class="chat-section" aria-labelledby="chat-heading">
+      <div class="section-heading"><h2 id="chat-heading">대화 <span id="chat-count">3</span></h2><button id="refresh" class="text-button" type="button">샘플 다시 보기</button></div>
+      <p id="list-caption" class="list-caption">직접 만든 가상 대화예요.</p>
+      <div id="chat-list" class="chat-list" role="group" aria-label="대화 목록"></div>
+      <p id="empty-list" class="empty-list" hidden>표시할 대화가 없어요.</p>
+    </section>
+
+    <section class="conversation" aria-labelledby="conversation-title">
+      <div class="conversation-header"><div id="detail-avatar" class="detail-avatar" aria-hidden="true">프</div><div class="detail-heading"><h2 id="conversation-title">프로젝트 샘플</h2><p id="conversation-subtitle">가상 대화 · 샘플 미리보기</p></div><span id="source-badge" class="source-badge">SAMPLE</span></div>
+      <div id="conversation-content" class="conversation-content"></div>
+    </section>
+
+    <footer class="composer-area">
+      <form id="composer" class="composer" aria-label="읽기 전용 입력창">
+        <textarea aria-label="메시지 입력 비활성" placeholder="읽기 전용 모드" rows="1" disabled></textarea>
+        <button type="submit" disabled aria-label="메시지 전송 비활성"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10 5-5 5 5M10 5v10"/></svg></button>
+      </form>
+      <p>메시지 입력과 전송이 비활성화되어 있어요.</p>
+    </footer>
+  </main>
+  <script type="module" src="src/sidepanel.mjs"></script>
+</body>
+</html>
