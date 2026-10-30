@@ -62,6 +62,7 @@ final class RoomSession {
                 throw HostError.roomUnavailable
             }
         }
+        _ = waitUntilSteady(attempts: 10, interval: 0.1) { messageTable(of: window).map { KakaoApp.children($0.table).count } ?? 0 }
         let token = registry.add(window)
         let draft = input(of: window).flatMap { KakaoApp.string($0, kAXValueAttribute) } ?? ""
         return ["roomToken": token, "title": title, "members": NSNull(),
@@ -250,49 +251,66 @@ final class RoomSession {
         return field
     }
 
-    private func readRows(_ table: AXUIElement, last: Int?) -> (rows: [RoomRow], elements: [[AXUIElement]]) {
-        var all = KakaoApp.children(table)
-        if let last { all = Array(all.suffix(last)) }
-        var rows: [RoomRow] = []
+    private func multi(_ element: AXUIElement, _ attributes: CFArray) -> [AnyObject]? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success else { return nil }
+        return values as? [AnyObject]
+    }
+
+    private func readRows(_ rows: ArraySlice<AXUIElement>) -> (rows: [RoomRow], elements: [[AXUIElement]]) {
+        var parsed: [RoomRow] = []
         var elements: [[AXUIElement]] = []
-        for row in all.prefix(600) {
-            guard let cell = KakaoApp.children(row).first else { rows.append(RoomRow(cells: [])); elements.append([]); continue }
+        for row in rows.prefix(600) {
+            guard let cell = KakaoApp.children(row).first else { parsed.append(RoomRow(cells: [])); elements.append([]); continue }
             let parts = KakaoApp.children(cell)
             elements.append(parts)
-            rows.append(RoomRow(cells: parts.map { part in
-                let role = KakaoApp.role(part)
-                var actions: CFArray?
-                AXUIElementCopyActionNames(part, &actions)
-                let links = role == kAXTextAreaRole ? KakaoApp.children(part).compactMap { link -> String? in
-                    (KakaoApp.copy(link, kAXURLAttribute) as? URL)?.absoluteString ?? KakaoApp.string(link, kAXTitleAttribute)
+            parsed.append(RoomRow(cells: parts.map { part in
+                guard let values = multi(part, partAttributes).flatMap(decodePart) else { return RoomNode(role: "", frame: .zero, value: nil, hasDescription: false, pressable: false, links: []) }
+                var pressable = false
+                if values.role == kAXButtonRole {
+                    var actions: CFArray?
+                    AXUIElementCopyActionNames(part, &actions)
+                    pressable = ((actions as? [String]) ?? []).contains(kAXPressAction)
+                }
+                let links = values.role == kAXTextAreaRole ? values.children.compactMap { link -> String? in
+                    guard let pair = multi(link, [kAXURLAttribute, kAXTitleAttribute] as CFArray), pair.count == 2 else { return nil }
+                    return (pair[0] as? URL)?.absoluteString ?? (pair[1] as? String)
                 } : []
-                return RoomNode(role: role, frame: KakaoApp.frame(part) ?? .zero,
-                                value: [kAXStaticTextRole, kAXTextAreaRole].contains(role) ? KakaoApp.string(part, kAXValueAttribute) : nil,
-                                hasDescription: !(KakaoApp.string(part, kAXDescriptionAttribute) ?? "").isEmpty,
-                                pressable: ((actions as? [String]) ?? []).contains(kAXPressAction), links: links)
+                return RoomNode(role: values.role, frame: values.frame,
+                                value: [kAXStaticTextRole, kAXTextAreaRole].contains(values.role) ? values.value : nil,
+                                hasDescription: !(values.description ?? "").isEmpty, pressable: pressable, links: links)
             }))
         }
-        return (rows, elements)
+        return (parsed, elements)
     }
+
+    // The oldest row element each room has delivered, so an 'older' read continues right above it.
+    private var oldestRow: [String: AXUIElement] = [:]
 
     func read(token: String, position: String) throws -> [String: Any] {
         let window = try window(token: token)
         guard let (area, table) = messageTable(of: window), let frame = KakaoApp.frame(window) else { throw HostError.structure }
+        var all = KakaoApp.children(table)
+        let index = { (rows: [AXUIElement]) -> Int? in self.oldestRow[token].flatMap { oldest in rows.firstIndex { CFEqual($0, oldest) } } }
         var atStart = false
+        let range: Range<Int>
         if position == "older" {
-            let before = KakaoApp.children(table).count
-            try guardian.run {
-                if let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+            if needsOlderRows(oldest: index(all)), let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+                let before = all.count
+                try guardian.run {
                     _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
                     Thread.sleep(forTimeInterval: 0.6)
                 }
+                all = KakaoApp.children(table)
+                try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber) }
+                atStart = all.count == before && (index(all) ?? 0) <= olderBatch
             }
-            atStart = KakaoApp.children(table).count == before
+            range = olderRowRange(oldest: index(all), count: all.count)
+        } else {
+            range = bottomRowRange(count: all.count)
         }
-        let (rows, elements) = readRows(table, last: position == "bottom" ? 60 : nil)
-        if position == "older", let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
-            try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber) }
-        }
+        let (rows, elements) = readRows(all[range])
+        if let first = range.first, index(all).map({ first < $0 }) ?? true { oldestRow[token] = all[first] }
         var messages: [[String: Any]] = parseRoom(rows, window: frame).map { message in
             let ids = message.imageNodes.map { id(for: elements[message.rowIndex][$0], token: token) }
             return messageJSON(message, imageIds: message.kind == "photo" ? ids : [], itemId: ids.first)
@@ -334,6 +352,7 @@ final class RoomSession {
 
     private func forget(_ token: String) {
         registry.remove(token)
+        oldestRow.removeValue(forKey: token)
         dateTexts = dateTexts.filter { !$0.key.hasPrefix(token + "/") }
         stage.clear(token: token)
         elementIDs.removeValue(forKey: token)
