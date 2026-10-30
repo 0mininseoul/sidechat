@@ -54,7 +54,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'showInKakao']}}])
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos']}}])
 
     def test_link_preview_refuses_loopback(self):
         messages, _ = self.run_host(frame(self.request(command='getLinkPreview', params={'url': 'http://127.0.0.1/'})))

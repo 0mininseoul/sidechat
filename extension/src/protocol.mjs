@@ -24,7 +24,7 @@ export class BridgeError extends Error {
 export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 
 // The host may take up to 5 s for a link preview, so the port-wide timeout must not cut it off.
-const TIMEOUTS = { getLinkPreview: 8000 };
+const TIMEOUTS = { getLinkPreview: 8000, openRoom: 8000, getRoomMessages: 8000, getRoomImage: 8000, sendMessage: 12000, stagePhoto: 15000, sendPhotos: 20000 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
 
 function invalid() { throw new BridgeError('INVALID_RESPONSE'); }

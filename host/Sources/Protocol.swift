@@ -13,7 +13,7 @@ let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "showInKakao"
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "showInKakao"]
+let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep

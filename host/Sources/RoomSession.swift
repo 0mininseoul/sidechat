@@ -122,6 +122,112 @@ final class RoomSession {
         return ["shown": true]
     }
 
+    private var stage = PhotoStage()
+
+    private func mine(token: String, kind: String) throws -> [[String: Any]] {
+        let messages = (try read(token: token, position: "bottom")["messages"] as? [[String: Any]]) ?? []
+        return messages.filter { ($0["mine"] as? Bool) == true && ($0["kind"] as? String) == kind }
+    }
+
+    private func focusedElement(_ app: AXUIElement) -> AXUIElement? {
+        KakaoApp.copy(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+    }
+
+    // The send button sits at the input's level, is pressable and carries a title.
+    private func sendButton(of window: AXUIElement, input: AXUIElement) -> AXUIElement? {
+        let inputTop = KakaoApp.frame(input)?.minY ?? .greatestFiniteMagnitude
+        let buttons = KakaoApp.children(window).filter { button in
+            var actions: CFArray?
+            AXUIElementCopyActionNames(button, &actions)
+            return KakaoApp.role(button) == kAXButtonRole && ((actions as? [String]) ?? []).contains(kAXPressAction)
+                && !(KakaoApp.string(button, kAXTitleAttribute) ?? "").isEmpty && (KakaoApp.frame(button)?.minY ?? 0) >= inputTop - 4
+        }
+        return buttons.count == 1 ? buttons[0] : nil
+    }
+
+    func sendText(token: String, text: String, draftAtOpen: String) throws -> [String: Any] {
+        let (application, app) = try app()
+        let window = try window(token: token)
+        guard let field = input(of: window) else { throw HostError.roomUnavailable }
+        let current = KakaoApp.string(field, kAXValueAttribute) ?? ""
+        guard draftUnchanged(current: current, draftAtOpen: draftAtOpen) else {
+            return ["status": "draftChanged", "draft": String(String.UnicodeScalarView(current.unicodeScalars.prefix(10_000)))]
+        }
+        let before = try mine(token: token, kind: "text").compactMap { $0["text"] as? String }
+        try guardian.run {
+            guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success,
+                  normalizeForConfirm(KakaoApp.string(field, kAXValueAttribute) ?? "") == normalizeForConfirm(text) else {
+                _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
+                throw HostError.structure
+            }
+            if let button = sendButton(of: window, input: field), (KakaoApp.copy(button, kAXEnabledAttribute) as? Bool) == true {
+                _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            } else {
+                // Return sends only when this room's input is KakaoTalk's focused element.
+                _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+                guard let focused = focusedElement(app), CFEqual(focused, field) else {
+                    _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
+                    throw HostError.structure
+                }
+                for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
+            }
+        }
+        let sent = confirmSent(text: text, before: before, timeout: 5) { try mine(token: token, kind: "text").compactMap { $0["text"] as? String } }
+        return ["status": sent ? "sent" : "unconfirmed", "draft": NSNull()]
+    }
+
+    func stagePhoto(token: String, format: String, base64: String) throws -> [String: Any] {
+        _ = try registry.entry(token)
+        return ["stageId": try stage.add(token: token, format: format, base64: base64)]
+    }
+
+    private func pasteMenuItem(_ app: AXUIElement) -> AXUIElement? {
+        guard let bar = KakaoApp.copy(app, kAXMenuBarAttribute) else { return nil }
+        var found: AXUIElement?
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            guard found == nil, depth < 4 else { return }
+            if KakaoApp.string(element, kAXMenuItemCmdCharAttribute) == "V", (KakaoApp.copy(element, kAXMenuItemCmdModifiersAttribute) as? Int) == 0 { found = element; return }
+            KakaoApp.children(element).forEach { walk($0, depth + 1) }
+        }
+        walk(bar as! AXUIElement, 0)
+        return found
+    }
+
+    // Unverified on a device until the user allows a paste test (spec 7.6a): paste through the menu,
+    // press a send button if KakaoTalk shows a confirmation window, then restore the pasteboard.
+    func sendPhotos(token: String, stageIds: [String]) throws -> [String: Any] {
+        let photos = try stage.photos(token: token, ids: stageIds).map { data -> Data in
+            guard let png = pngData(data) else { throw HostError.photoInvalid }
+            return png
+        }
+        let (_, app) = try app()
+        let window = try window(token: token)
+        guard let field = input(of: window) else { throw HostError.roomUnavailable }
+        let before = try mine(token: token, kind: "photo").count
+        try guardian.run {
+            _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+            guard let focused = focusedElement(app), CFEqual(focused, field), let paste = pasteMenuItem(app) else { throw HostError.structure }
+            try withTemporaryPasteboard(.general, items: photos, type: .png) {
+                let windowsBefore = KakaoApp.windows(app)
+                _ = AXUIElementPerformAction(paste, kAXPressAction as CFString)
+                Thread.sleep(forTimeInterval: 1.0)
+                for added in KakaoApp.windows(app) where !windowsBefore.contains(where: { CFEqual($0, added) }) {
+                    if let button = KakaoApp.children(added).first(where: { ["전송", "보내기", "Send"].contains(KakaoApp.string($0, kAXTitleAttribute) ?? "") }) {
+                        _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+                    }
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        stage.clear(token: token)
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            if (try? mine(token: token, kind: "photo").count) ?? 0 > before { return ["status": "sent"] }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < deadline
+        return ["status": "unconfirmed"]
+    }
+
     func window(token: String) throws -> AXUIElement {
         let entry = try registry.entry(token)
         let (_, app) = try app()
@@ -222,6 +328,7 @@ final class RoomSession {
 
     private func forget(_ token: String) {
         registry.remove(token)
+        stage.clear(token: token)
         elementIDs.removeValue(forKey: token)
     }
 }
