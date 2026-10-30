@@ -298,3 +298,11 @@ test('setListInterval changes the delay of the next live read', async () => {
   assert.deepEqual(timers.delays(), [2000]);
   model.dispose();
 });
+
+test('connect keeps the host capabilities so the view can gate room features', async () => {
+  const { model } = await connectVisible();
+  assert.deepEqual(model.state.capabilities, ['hello', 'getMockChats', 'getVisibleChats']);
+  model.disconnect();
+  assert.deepEqual(model.state.capabilities, []);
+  model.dispose();
+});

@@ -171,7 +171,7 @@ export class RoomModel {
     if (!hasText && !photos.length) return;
     const generation = this.#generation;
     const token = this.#token;
-    this.#set({ sending: { status: 'sending', text: hasText ? text : '', photoCount: photos.length }, draftNotice: null });
+    this.#set({ sending: { status: 'sending', text: hasText ? text : '', photoCount: photos.length }, draftNotice: null, attachError: null });
     let status = 'sent';
     try {
       if (photos.length) {
@@ -207,8 +207,9 @@ export class RoomModel {
     catch (error) { this.#set({ error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' }); }
   }
 
-  async ensureImage(imageId) {
-    if (!this.#token || this.#state.images[imageId]) return;
+  async ensureImage(imageId, retry = false) {
+    const existing = this.#state.images[imageId];
+    if (!this.#token || (existing && !(retry && existing.status === 'error'))) return;
     const generation = this.#generation;
     this.#set({ images: { ...this.#state.images, [imageId]: { status: 'loading' } } });
     let entry;

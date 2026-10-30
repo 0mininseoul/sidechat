@@ -11,7 +11,7 @@ export class SidechatModel {
   #liveInterval;
   #liveTimer = null;
   #active = true;
-  #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null };
+  #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [] };
 
   constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000 }) {
     this.#bridge = bridge;
@@ -23,12 +23,13 @@ export class SidechatModel {
       this.#stopLive();
       this.#clear();
       this.#state.connection = 'offline';
+      this.#state.capabilities = [];
       this.#state.error = code;
       this.#emit();
     });
   }
 
-  get state() { return { ...this.#state, chats: this.#state.chats.map(chat => ({ ...chat })) }; }
+  get state() { return { ...this.#state, chats: this.#state.chats.map(chat => ({ ...chat })), capabilities: [...this.#state.capabilities] }; }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { if (!this.#disposed) for (const listener of this.#listeners) listener(this.state); }
   #clear() {
@@ -55,9 +56,10 @@ export class SidechatModel {
     this.#emit();
     try {
       this.#bridge.connect();
-      await this.#bridge.request('hello');
+      const hello = await this.#bridge.request('hello');
       if (this.#disposed || generation !== this.#generation) return;
       this.#state.connection = 'connected';
+      this.#state.capabilities = hello.capabilities;
       if (this.#state.source === 'mock') await this.#read('getMockChats', generation);
       else {
         this.#state.loading = false;
@@ -156,6 +158,7 @@ export class SidechatModel {
     this.#bridge.disconnect();
     this.#clear();
     this.#state.connection = 'offline';
+    this.#state.capabilities = [];
     this.#emit();
   }
 

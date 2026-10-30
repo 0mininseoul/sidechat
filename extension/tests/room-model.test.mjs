@@ -154,11 +154,13 @@ test('attach rejects non-images and files over 20MB with a reason', async () => 
 test('photos are sent before text', async () => {
   const { adapter, room } = setup();
   await room.open(chatA);
-  room.attach([{ type: 'image/png', size: 10, name: 'a.png' }, { type: 'image/jpeg', size: 10, name: 'b.jpg' }]);
+  room.attach([{ type: 'image/png', size: 10, name: 'a.png' }, { type: 'image/jpeg', size: 10, name: 'b.jpg' }, { type: 'text/plain', size: 1, name: 'c.txt' }]);
+  assert.equal(room.state.attachError, 'type');
   room.setDraft('사진 설명');
   await room.send();
   assert.deepEqual(names(adapter).filter(n => ['stagePhoto', 'sendPhotos', 'sendText'].includes(n)), ['stagePhoto', 'stagePhoto', 'sendPhotos', 'sendText']);
   assert.equal(room.state.attachments.length, 0);
+  assert.equal(room.state.attachError, null);
   assert.equal(room.state.sending.status, 'sent');
 });
 
@@ -209,4 +211,16 @@ test('images and link previews load once and fall back on failure', async () => 
   adapter.next.getLinkPreview = [() => Promise.reject(new BridgeError('LINK_SKIPPED'))];
   await room.ensurePreview('https://a.example/x?token=1');
   assert.equal(room.state.previews['https://a.example/x?token=1'].status, 'fallback');
+});
+
+test('a failed image is retried only when asked', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('CAPTURE_FAILED')), () => Promise.resolve({ mime: 'image/jpeg', base64: 'QUJD', width: 2, height: 2 })];
+  await room.ensureImage('img-2');
+  assert.equal(room.state.images['img-2'].status, 'error');
+  await room.ensureImage('img-2');
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+  await room.ensureImage('img-2', true);
+  assert.equal(room.state.images['img-2'].status, 'ready');
 });
