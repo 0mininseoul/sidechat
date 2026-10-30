@@ -14,7 +14,8 @@ function convert(chatId) {
     { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:39', text: '참고 글이에요 https://example.com/article', unreadCount: 0, urls: ['https://example.com/article'] },
     { ...base, kind: 'photo', mine: false, sender: '샘플 동료', time: '오후 2:39', unreadCount: 0, imageId: 'mock-photo-1', itemId: 'mock-item-1', width: 240, height: 180 },
     sample[1],
-    { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '반가워요', unreadCount: 0, itemId: 'mock-item-2' },
+    { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', unreadCount: 0, itemId: 'mock-item-2' },
+    { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '반가워요! 잘 부탁해요', unreadCount: 0, itemId: 'mock-item-3' },
     { ...base, kind: 'file', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '회의자료.pdf', unreadCount: 0 },
     sample[2],
   ];

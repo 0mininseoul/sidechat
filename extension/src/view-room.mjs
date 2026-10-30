@@ -1,5 +1,6 @@
 import { element } from './view-list.mjs';
 import { splitLinks } from './compose.mjs';
+import { messageParts } from './message-parts.mjs';
 
 // Room thread rendering. Images arrive as data: URLs from the model; links open through onOpenLink.
 const ICON_X = '<svg viewBox="0 0 10 10"><path d="m2.5 2.5 5 5m0-5-5 5"/></svg>';
@@ -77,30 +78,29 @@ function linkCard(url, room, handlers) {
   return card;
 }
 
+function textPart(part, message, room, handlers) {
+  const holder = element('div');
+  holder.append(linkedText(message.mine ? 'bubble' : 'text', part.text, handlers.onOpenLink));
+  if (part.url) holder.append(linkCard(part.url, room, handlers));
+  return holder;
+}
+
 function content(message, room, handlers) {
-  switch (message.kind) {
-    case 'photo': return photo(message, room, handlers, '사진');
-    case 'video': return photo(message, room, handlers, '동영상 · 재생은 카카오톡에서');
-    case 'emoticon': {
-      const box = element('div', 'chip-box');
-      box.append(element('span', null, message.text ? `이모티콘 · ${message.text}` : '이모티콘'));
-      if (message.itemId) {
-        const show = element('button', null, '카카오톡에서 보기');
-        show.type = 'button';
-        show.addEventListener('click', () => handlers.onShow(message.itemId));
-        box.append(show);
-      }
-      return box;
-    }
-    case 'file': return element('div', 'chip-box', `파일 · ${message.text ?? ''}`);
-    case 'text': {
-      const holder = element('div');
-      holder.append(linkedText(message.mine ? 'bubble' : 'text', message.text, handlers.onOpenLink));
-      if (message.urls[0]) holder.append(linkCard(message.urls[0], room, handlers));
-      return holder;
-    }
-    default: return element('div', 'chip-box', '카카오톡에서 확인할 수 있는 메시지');
+  const holder = element('div', 'parts');
+  for (const part of messageParts(message)) {
+    if (part.type === 'text') holder.append(textPart(part, message, room, handlers));
+    else if (part.type === 'photo') holder.append(photo(message, room, handlers, '사진'));
+    else if (part.type === 'video') holder.append(photo(message, room, handlers, '동영상 · 재생은 카카오톡에서'));
+    else if (part.type === 'emoticon') {
+      const show = element('button', 'emoticon-btn', '이모티콘 보기');
+      show.type = 'button';
+      if (part.itemId) show.addEventListener('click', () => handlers.onShow(part.itemId));
+      else { show.disabled = true; show.title = '카카오톡에서 확인해 주세요'; }
+      holder.append(show);
+    } else if (part.type === 'file') holder.append(element('div', 'chip-box', `파일 · ${part.name}`));
+    else holder.append(element('div', 'chip-box', '카카오톡에서 확인할 수 있는 메시지'));
   }
+  return holder;
 }
 
 const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
