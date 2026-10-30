@@ -102,6 +102,9 @@ export class SidechatModel {
     this.#liveTimer = null;
   }
 
+  // The room view slows list reads while a room is open.
+  setListInterval(ms) { this.#liveInterval = ms; }
+
   setActive(active) {
     if (this.#disposed) return;
     this.#active = Boolean(active);

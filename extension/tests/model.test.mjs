@@ -283,3 +283,18 @@ test('changing modes during a handshake cancels it and leaves no pending connect
   assert.deepEqual(port.sent.map(message => message.command), ['hello']);
   model.dispose();
 });
+
+test('setListInterval changes the delay of the next live read', async () => {
+  const { model, port, timers } = await connectVisible();
+  model.setListInterval(5000);
+  timers.fire();
+  port.receive(list('sidechat-2'));
+  await settle();
+  assert.deepEqual(timers.delays(), [5000]);
+  model.setListInterval(2000);
+  timers.fire();
+  port.receive(list('sidechat-3'));
+  await settle();
+  assert.deepEqual(timers.delays(), [2000]);
+  model.dispose();
+});
