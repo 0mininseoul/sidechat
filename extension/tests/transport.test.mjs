@@ -171,16 +171,85 @@ test('injected timers are called without receiving the bridge as this', async ()
   bridge.disconnect();
 });
 
-test('slow commands get a longer reply window than the port default', () => {
+function fakeTimers() {
+  const timers = [];
+  return {
+    timers,
+    live: () => timers.filter(timer => !timer.cleared).map(timer => timer.ms),
+    setTimer: (callback, ms) => { timers.push({ callback, ms, cleared: false }); return timers.length; },
+    clearTimer: id => { if (timers[id - 1]) timers[id - 1].cleared = true; },
+  };
+}
+
+test('slow commands get a longer reply window than the port default', async () => {
   const port = portFixture();
-  const delays = [];
-  const bridge = new NativeBridge({ connectNative: () => port, setTimer: (callback, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {} });
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  bridge.connect();
+  const first = bridge.request('hello');
+  bridge.request('sendMessage', { roomToken: 'abcDEF0123456789', text: '안녕', draftAtOpen: '', requestId: 'send-1' }).catch(() => {});
+  assert.deepEqual(clock.live(), [5000]);
+  port.receive(hello('sidechat-1'));
+  await first;
+  assert.deepEqual(clock.live(), [15000]);
+  bridge.disconnect();
+});
+
+test('a queued request starts its reply window only when the host reaches it', async () => {
+  const port = portFixture();
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  bridge.connect();
+  const first = bridge.request('hello');
+  const second = bridge.request('hello');
+  assert.equal(clock.timers.length, 1, 'the second request waits without a timer');
+  port.receive(hello('sidechat-1'));
+  await first;
+  assert.deepEqual(clock.live(), [5000], 'the second request is timed from the first reply');
+  port.receive(hello('sidechat-2'));
+  await second;
+  assert.deepEqual(clock.live(), []);
+  bridge.disconnect();
+});
+
+test('link previews run beside the queue with their own reply window', () => {
+  const port = portFixture();
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
   bridge.connect();
   bridge.request('hello').catch(() => {});
   bridge.request('getLinkPreview', { url: 'https://a.example/' }).catch(() => {});
-  bridge.request('sendMessage', { roomToken: 'abcDEF0123456789', text: '안녕', draftAtOpen: '', requestId: 'send-1' }).catch(() => {});
-  bridge.request('getVisibleChats').catch(() => {});
-  // The host answers one request at a time, so a list read queued behind a send must not time out the port.
-  assert.deepEqual(delays, [5000, 8000, 15000, 15000]);
+  assert.deepEqual(clock.live(), [5000, 8000]);
   bridge.disconnect();
+});
+
+test('a cancelled request keeps its place until the host answers it', async () => {
+  const port = portFixture();
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  bridge.connect();
+  const cancelled = assert.rejects(bridge.request('hello'), { code: 'CANCELLED' });
+  bridge.cancelPending();
+  await cancelled;
+  const next = bridge.request('hello');
+  assert.deepEqual(clock.live(), [5000], 'only the cancelled request, still running on the host, is timed');
+  port.receive(hello('sidechat-1'));
+  assert.equal(clock.live().length, 1, 'the next request is timed once the cancelled one is answered');
+  port.receive(hello('sidechat-2'));
+  assert.equal((await next).readOnly, true);
+  assert.equal(port.closed, false);
+  bridge.disconnect();
+});
+
+test('a queued request that the host never reaches still times out the port', async () => {
+  const port = portFixture();
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  bridge.connect();
+  const first = assert.rejects(bridge.request('hello'), { code: 'TIMEOUT' });
+  const second = assert.rejects(bridge.request('hello'), { code: 'TIMEOUT' });
+  clock.timers[0].callback();
+  await first;
+  await second;
+  assert.equal(port.closed, true);
 });
