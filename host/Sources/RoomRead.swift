@@ -54,3 +54,10 @@ func waitUntilSteady(attempts: Int, interval: TimeInterval, read: () -> Int) -> 
     }
     return last
 }
+
+// The scroll value that moves an element's middle to the viewport's middle, from where it is now. Row heights in
+// KakaoTalk's table settle while it scrolls, so one jump computed beforehand can miss; this is applied repeatedly.
+func nextScrollValue(current: Double, elementMidY: CGFloat, viewportMidY: CGFloat, tableHeight: CGFloat, viewportHeight: CGFloat) -> Double {
+    guard tableHeight > viewportHeight else { return current }
+    return min(max(current + Double((elementMidY - viewportMidY) / (tableHeight - viewportHeight)), 0), 1)
+}

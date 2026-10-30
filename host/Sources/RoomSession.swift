@@ -94,10 +94,12 @@ final class RoomSession {
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
               let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
         var scrolled = false
-        if let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
-           let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute), tableFrame.height > viewport.height {
-            let top = frame.minY - tableFrame.minY - (viewport.height - frame.height) / 2
-            let value = min(max(top / (tableFrame.height - viewport.height), 0), 1)
+        // Up to three corrections from the element's current place (see nextScrollValue).
+        for _ in 0..<3 {
+            guard let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
+                  let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute), tableFrame.height > viewport.height else { break }
+            let value = nextScrollValue(current: (KakaoApp.copy(bar as! AXUIElement, kAXValueAttribute) as? Double) ?? 1, elementMidY: frame.midY,
+                                        viewportMidY: viewport.midY, tableHeight: tableFrame.height, viewportHeight: viewport.height)
             try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber) }
             Thread.sleep(forTimeInterval: 0.25)
             scrolled = true
