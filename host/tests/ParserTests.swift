@@ -221,6 +221,7 @@ import Darwin
         try RoomJSONTests.run()
         try ListToleranceTests.run()
         try CaptureTests.run()
+        try DateOCRTests.run()
         try SenderTests.run()
         print("\(checks) synthetic parser checks passed")
     }

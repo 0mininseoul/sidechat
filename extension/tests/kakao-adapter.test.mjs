@@ -14,6 +14,7 @@ test('adapter maps each room action to one protocol command', async () => {
   await kakao.readRoom('tok', 'older');
   await kakao.getImage('tok', 'img');
   await kakao.showInKakao('tok', 'item');
+  await kakao.getDate('tok', 'date-1');
   await kakao.getLinkPreview('https://a.example/');
   await kakao.closeRoom('tok', '초안');
   assert.deepEqual(bridge.calls, [
@@ -21,6 +22,7 @@ test('adapter maps each room action to one protocol command', async () => {
     ['getRoomMessages', { roomToken: 'tok', position: 'older' }],
     ['getRoomImage', { roomToken: 'tok', imageId: 'img' }],
     ['showInKakao', { roomToken: 'tok', itemId: 'item' }],
+    ['getRoomDate', { roomToken: 'tok', itemId: 'date-1' }],
     ['getLinkPreview', { url: 'https://a.example/' }],
     ['closeRoom', { roomToken: 'tok', draft: '초안' }],
   ]);

@@ -56,7 +56,7 @@ while true {
                     catch { response = errorResponse(.linkFailed, id: id) }
                     transport.writeResponse(response)
                 }
-            case "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos":
+            case "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos":
                 let response: [String: Any]
                 do {
                     let p = request.params
@@ -65,6 +65,7 @@ while true {
                     case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, sessionID: sessionID)
                     case "getRoomMessages": data = try rooms.read(token: p["roomToken"] as! String, position: p["position"] as! String)
                     case "getRoomImage": data = try rooms.image(token: p["roomToken"] as! String, imageId: p["imageId"] as! String)
+                    case "getRoomDate": data = try rooms.date(token: p["roomToken"] as! String, itemId: p["itemId"] as! String)
                     case "showInKakao": data = try rooms.show(token: p["roomToken"] as! String, itemId: p["itemId"] as! String)
                     case "sendMessage": data = try rooms.sendText(token: p["roomToken"] as! String, text: p["text"] as! String, draftAtOpen: p["draftAtOpen"] as! String)
                     case "stagePhoto": data = try rooms.stagePhoto(token: p["roomToken"] as! String, format: p["format"] as! String, base64: p["base64"] as! String)

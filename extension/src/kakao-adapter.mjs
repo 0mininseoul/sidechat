@@ -17,6 +17,7 @@ export function createKakaoAdapter(bridge) {
     readRoom: (roomToken, position) => bridge.request('getRoomMessages', { roomToken, position }),
     getImage: (roomToken, imageId) => bridge.request('getRoomImage', { roomToken, imageId }),
     showInKakao: (roomToken, itemId) => bridge.request('showInKakao', { roomToken, itemId }),
+    getDate: (roomToken, itemId) => bridge.request('getRoomDate', { roomToken, itemId }),
     getLinkPreview: url => bridge.request('getLinkPreview', { url }),
     sendText: (roomToken, text, draftAtOpen) => bridge.request('sendMessage', { roomToken, text, draftAtOpen, requestId: nextRequestId() }),
     stagePhoto: async (roomToken, file) => bridge.request('stagePhoto', { roomToken, format: PHOTO_TYPES[file.type], base64: await toBase64(file) }),

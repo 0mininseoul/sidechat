@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ScreenCaptureKit
+import Vision
 
 // Photos are cut from a capture of the KakaoTalk room window. The AX frame of a photo carries about 1 pt of
 // chat background (spec 12a), so the crop starts 1 pt inside; the view masks the rounded corners.
@@ -10,11 +11,30 @@ func ensureCaptureAllowed(preflight: () -> Bool = { CGPreflightScreenCaptureAcce
     guard preflight() else { throw HostError.captureDenied }
 }
 
-func photoJPEG(capture: CGImage, scale: CGFloat, window: CGRect, element: CGRect) throws -> (jpeg: Data, width: Int, height: Int) {
-    let rect = cropRect(element: element, window: window, scale: scale, inset: photoInset)
+func crop(capture: CGImage, scale: CGFloat, window: CGRect, element: CGRect, inset: CGFloat) throws -> CGImage {
+    let rect = cropRect(element: element, window: window, scale: scale, inset: inset)
     guard !rect.isEmpty, CGRect(x: 0, y: 0, width: capture.width, height: capture.height).contains(rect),
-          let photo = capture.cropping(to: rect), let jpeg = encodeJPEG(photo, maxBytes: 690_000) else { throw HostError.captureFailed }
+          let part = capture.cropping(to: rect) else { throw HostError.captureFailed }
+    return part
+}
+
+func photoJPEG(capture: CGImage, scale: CGFloat, window: CGRect, element: CGRect) throws -> (jpeg: Data, width: Int, height: Int) {
+    let photo = try crop(capture: capture, scale: scale, window: window, element: element, inset: photoInset)
+    guard let jpeg = encodeJPEG(photo, maxBytes: 690_000) else { throw HostError.captureFailed }
     return (jpeg, photo.width, photo.height)
+}
+
+// Date dividers expose no text to accessibility, so their label is read from the capture with on-device
+// Vision text recognition. Nothing leaves the Mac.
+func recognizeText(_ image: CGImage) -> String? {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["ko-KR", "en-US"]
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    let text = lines.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : String(text.prefix(100))
 }
 
 private final class CaptureBox: @unchecked Sendable {
@@ -48,4 +68,11 @@ func captureWindow(pid: pid_t, frame: CGRect) throws -> (CGImage, CGFloat) {
     }
     guard done.wait(timeout: .now() + 3) == .success, let result = box.get() else { throw HostError.captureFailed }
     return try result.get()
+}
+
+// KakaoTalk's date pill shows a small calendar icon that text recognition reads as a stray character;
+// only the date itself is kept, and anything that is not a date is not shown.
+func dateLabel(_ recognized: String) -> String? {
+    guard let range = recognized.range(of: "\\d{4}년 \\d{1,2}월 \\d{1,2}일 [월화수목금토일]요일", options: .regularExpression) else { return nil }
+    return String(recognized[range])
 }

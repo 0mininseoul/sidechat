@@ -20,7 +20,8 @@ struct RoomMessage: Equatable {
     let time: String?
     let text: String?
     let unreadCount: Int?
-    let imageNode: Int?
+    let imageNodes: [Int]
+    let imageFrames: [CGRect]
     let width: Int?
     let height: Int?
     let urls: [String]
@@ -43,15 +44,20 @@ private func urls(in text: String, links: [String]) -> [String] {
     return Array(found.prefix(20))
 }
 
-// Reads message rows without guessing: date dividers and link-card rows are skipped (Sidechat draws its own
-// card from the URL), unrecognized rows become "unknown". A photo bundle yields one photo message per image.
+// Reads message rows without guessing: link-card rows are skipped (Sidechat draws its own card from the URL),
+// unrecognized rows become "unknown". A date divider has no readable text, so it becomes a "date" message whose
+// label is read later from a capture. A photo bundle stays one message with every image in it.
 func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
     var messages: [RoomMessage] = []
     var lastSender: String?
     for (rowIndex, row) in rows.enumerated() {
         let cells = row.cells
         guard !cells.isEmpty else { continue }
-        if cells.count == 1, cells[0].role == "AXButton", !cells[0].hasDescription, !cells[0].pressable, cells[0].frame.height <= 40 { continue }
+        if cells.count == 1, cells[0].role == "AXButton", !cells[0].hasDescription, !cells[0].pressable, cells[0].frame.height <= 40 {
+            messages.append(RoomMessage(kind: "date", mine: false, sender: nil, time: nil, text: nil, unreadCount: nil, imageNodes: [0],
+                                        imageFrames: [cells[0].frame], width: nil, height: nil, urls: [], rowIndex: rowIndex))
+            continue
+        }
         if cells.filter({ $0.role == "AXButton" && $0.pressable }).count >= 2 { continue }
 
         let isSquare = { (f: CGRect) in abs(f.width - f.height) <= 2 }
@@ -72,25 +78,26 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let mine = (main?.midX ?? 0) > window.midX
         let sender: String? = mine ? nil : (profile ? names.first?.value : lastSender)
         if !mine, let sender { lastSender = sender }
-        let base = { (kind: String, text: String?, image: Int?) -> RoomMessage in
-            let frame = image.map { cells[$0].frame }
-            return RoomMessage(kind: kind, mine: mine, sender: sender, time: time, text: text, unreadCount: count, imageNode: image,
-                               width: frame.map { Int($0.width) }, height: frame.map { Int($0.height) },
+        let base = { (kind: String, text: String?, images: [Int]) -> RoomMessage in
+            let frames = images.map { cells[$0].frame }
+            let box = frames.dropFirst().reduce(frames.first ?? .null) { $0.union($1) }
+            return RoomMessage(kind: kind, mine: mine, sender: sender, time: time, text: text, unreadCount: count, imageNodes: images,
+                               imageFrames: frames, width: frames.isEmpty ? nil : Int(box.width.rounded()), height: frames.isEmpty ? nil : Int(box.height.rounded()),
                                urls: text.map { urls(in: $0, links: links) } ?? [], rowIndex: rowIndex)
         }
         let body: String? = text.isEmpty ? nil : text
         if !contentImages.isEmpty {
             let first = cells[contentImages[0]].frame
             if !share, contentImages.count == 1, isSquare(first) || abs(first.width - first.height) <= max(first.width, first.height) * 0.15, (60...220).contains(first.width) {
-                messages.append(base("emoticon", body, contentImages[0]))
+                messages.append(base("emoticon", body, [contentImages[0]]))
             } else {
-                for image in contentImages { messages.append(base("photo", nil, image)) }
-                if let body { messages.append(base("text", body, nil)) }
+                messages.append(base("photo", nil, contentImages))
+                if let body { messages.append(base("text", body, [])) }
             }
         } else if let body {
-            messages.append(base("text", body, nil))
+            messages.append(base("text", body, []))
         } else {
-            messages.append(base("unknown", nil, nil))
+            messages.append(base("unknown", nil, []))
         }
     }
     return messages
@@ -149,11 +156,19 @@ private func capped(_ text: String?, _ limit: Int) -> Any {
 
 // Wire form of one message, trimmed to the protocol limits so an unusual message can never make the
 // extension reject the whole reply.
-func messageJSON(_ m: RoomMessage, imageId: String?, itemId: String?) -> [String: Any] {
+func messageJSON(_ m: RoomMessage, imageIds: [String], itemId: String?) -> [String: Any] {
     let size = { (value: Int?) -> Any in value.flatMap { $0 > 0 ? $0 : nil } ?? NSNull() }
+    // Bundle images keep their place inside the bundle's box so the view can lay them out like KakaoTalk.
+    let box = m.imageFrames.dropFirst().reduce(m.imageFrames.first ?? .null) { $0.union($1) }
+    let images: [[String: Any]] = imageIds.count == m.imageFrames.count ? zip(imageIds, m.imageFrames).prefix(20).compactMap { id, frame in
+        guard frame.width >= 1, frame.height >= 1 else { return nil }
+        return ["imageId": id, "x": Int((frame.minX - box.minX).rounded()), "y": Int((frame.minY - box.minY).rounded()),
+                "width": Int(frame.width.rounded()), "height": Int(frame.height.rounded())]
+    } : []
+    let imageId = imageIds.first
     return ["kind": m.kind, "mine": m.mine, "sender": capped(m.sender, 500), "time": capped(m.time, 100),
             "text": capped(m.text, 10_000), "unreadCount": m.unreadCount as Any? ?? NSNull(),
             "imageId": imageId as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(),
-            "width": size(m.width), "height": size(m.height),
+            "width": size(m.width), "height": size(m.height), "images": images,
             "urls": Array(m.urls.filter { $0.count <= 2048 }.prefix(20))]
 }

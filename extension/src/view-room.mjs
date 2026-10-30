@@ -24,7 +24,28 @@ function meta(message, showTime) {
   return box;
 }
 
+// A bundle keeps KakaoTalk's arrangement: each image is placed at its offset inside the bundle box.
+function bundle(message, room, handlers) {
+  const width = Math.min(240, message.width);
+  const scale = width / message.width;
+  const box = element('button', 'bundle');
+  box.type = 'button';
+  box.style.width = `${width}px`;
+  box.style.height = `${Math.round(message.height * scale)}px`;
+  if (message.itemId) { box.title = '카카오톡에서 보기'; box.addEventListener('click', () => handlers.onShow(message.itemId)); }
+  for (const image of message.images) {
+    const entry = room.images[image.imageId];
+    if (!entry) handlers.onImage(image.imageId);
+    const cell = element(entry?.status === 'ready' ? 'img' : 'span', 'bundle-cell');
+    Object.assign(cell.style, { left: `${image.x * scale}px`, top: `${image.y * scale}px`, width: `${image.width * scale}px`, height: `${image.height * scale}px` });
+    if (entry?.status === 'ready') { cell.alt = '사진'; cell.src = entry.url; }
+    box.append(cell);
+  }
+  return box;
+}
+
 function photo(message, room, handlers, label) {
+  if (message.images?.length > 1) return bundle(message, room, handlers);
   const entry = message.imageId && room.images[message.imageId];
   if (message.imageId && !entry) handlers.onImage(message.imageId);
   const holder = element('div');
@@ -110,7 +131,14 @@ export function renderThread(container, room, handlers) {
   let group = null;
   room.messages.forEach((message, index) => {
     if (index === room.firstUnreadIndex) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
-    if (message.kind === 'date') { out.push(element('div', 'day', message.text ?? '')); group = null; return; }
+    if (message.kind === 'date') {
+      const entry = message.itemId ? room.dates?.[message.itemId] : null;
+      if (message.itemId && !entry) handlers.onDate?.(message.itemId);
+      const label = message.text ?? (entry?.status === 'ready' ? entry.text : '');
+      out.push(label ? element('div', 'day', label) : element('div', 'day-line'));
+      group = null;
+      return;
+    }
     if (message.kind === 'system') { out.push(element('div', 'system', message.text ?? '')); group = null; return; }
     if (message.mine) {
       const row = element('div', 'mine');

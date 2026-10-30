@@ -293,6 +293,30 @@ struct Probe {
                 let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
                 try await Task.sleep(nanoseconds: 700_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
+            case "attr-scan":
+                // For the first date-divider rows: attribute names that hold a value, and parameterized attributes. Names only.
+                let window = try kakao.window("room")
+                guard let area = children(window).first, let table = children(area).first(where: { string($0, kAXRoleAttribute) == kAXTableRole }) else { throw ProbeFailure.message("NO_ROOM_TABLE") }
+                var report: [[String: Any]] = []
+                for row in children(table) {
+                    guard report.count < 3, let cell = children(row).first, case let parts = children(cell), parts.count == 1,
+                          string(parts[0], kAXRoleAttribute) == kAXButtonRole, (frame(parts[0])?.height ?? 99) <= 40 else { continue }
+                    for element in [row, cell, parts[0]] {
+                        var names: CFArray?
+                        AXUIElementCopyAttributeNames(element, &names)
+                        var filled: [String] = []
+                        for name in (names as? [String]) ?? [] {
+                            guard let value = copy(element, name) else { continue }
+                            if let text = value as? String, !text.isEmpty { filled.append(probeName(name) + ":string") }
+                            else if CFGetTypeID(value) == AXUIElementGetTypeID() { filled.append(probeName(name) + ":element") }
+                        }
+                        var parameterized: CFArray?
+                        AXUIElementCopyParameterizedAttributeNames(element, &parameterized)
+                        report.append(["role": probeName(string(element, kAXRoleAttribute) ?? ""), "filled": filled,
+                                       "parameterized": ((parameterized as? [String]) ?? []).map(probeName)])
+                    }
+                }
+                out(["rows": report])
             case "classify":
                 // Per row: element role, side, size and a value CATEGORY (time / count / time-with-count / url-text / text / empty).
                 // Values themselves never leave memory.

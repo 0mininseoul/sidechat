@@ -135,6 +135,7 @@ function renderRoom(state) {
   renderThread(thread, state, {
     onImage: (id, retry) => void room.ensureImage(id, retry),
     onPreview: url => void room.ensurePreview(url),
+    onDate: itemId => void room.ensureDate(itemId),
     onShow: itemId => void room.showInKakao(itemId),
     onOpenLink: openLink,
   });

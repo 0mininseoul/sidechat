@@ -85,17 +85,18 @@ final class RoomSession {
         return (entry.window, element)
     }
 
-    func image(token: String, imageId: String) throws -> [String: Any] {
+    private var dateTexts: [String: String] = [:]
+
+    // Captures one element of a room window (photo or date pill). A loaded element outside the viewport is not
+    // drawn, so the scroll bar centres it first (AXScrollToVisible does not move KakaoTalk's table) and returns after.
+    private func capturedElement(token: String, id: String, inset: CGFloat) throws -> CGImage {
         let (application, app) = try app()
-        let (window, element) = try element(token: token, id: imageId)
+        let (window, element) = try element(token: token, id: id)
         guard isAlive(window, in: app) else { forget(token); throw HostError.roomUnavailable }
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
-              let (area, _) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
-        // A loaded photo outside the viewport is not drawn: scroll it into view, capture, then return to the bottom.
-        // AXScrollToVisible does not move KakaoTalk's table, so the scroll bar is set to centre the photo.
+              let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
         var scrolled = false
-        if let frame = KakaoApp.frame(element), !viewport.contains(frame),
-           let (_, table) = messageTable(of: window), let tableFrame = KakaoApp.frame(table),
+        if let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
            let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute), tableFrame.height > viewport.height {
             let top = frame.minY - tableFrame.minY - (viewport.height - frame.height) / 2
             let value = min(max(top / (tableFrame.height - viewport.height), 0), 1)
@@ -110,8 +111,20 @@ final class RoomSession {
         }
         guard let elementFrame = KakaoApp.frame(element), viewport.contains(elementFrame) else { throw HostError.captureFailed }
         let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame)
-        let photo = try photoJPEG(capture: capture, scale: scale, window: windowFrame, element: elementFrame)
-        return ["mime": "image/jpeg", "base64": photo.jpeg.base64EncodedString(), "width": photo.width, "height": photo.height]
+        return try crop(capture: capture, scale: scale, window: windowFrame, element: elementFrame, inset: inset)
+    }
+
+    func image(token: String, imageId: String) throws -> [String: Any] {
+        let photo = try capturedElement(token: token, id: imageId, inset: photoInset)
+        guard let jpeg = encodeJPEG(photo, maxBytes: 690_000) else { throw HostError.captureFailed }
+        return ["mime": "image/jpeg", "base64": jpeg.base64EncodedString(), "width": photo.width, "height": photo.height]
+    }
+
+    func date(token: String, itemId: String) throws -> [String: Any] {
+        if let known = dateTexts["\(token)/\(itemId)"] { return ["text": known] }
+        guard let text = recognizeText(try capturedElement(token: token, id: itemId, inset: 0)).flatMap(dateLabel) else { throw HostError.captureFailed }
+        dateTexts["\(token)/\(itemId)"] = text
+        return ["text": text]
     }
 
     func show(token: String, itemId: String) throws -> [String: Any] {
@@ -284,9 +297,8 @@ final class RoomSession {
             try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber) }
         }
         var messages: [[String: Any]] = parseRoom(rows, window: frame).map { message in
-            let element = message.imageNode.map { elements[message.rowIndex][$0] }
-            let itemId = element.map { id(for: $0, token: token) }
-            return messageJSON(message, imageId: message.kind == "photo" ? itemId : nil, itemId: itemId)
+            let ids = message.imageNodes.map { id(for: elements[message.rowIndex][$0], token: token) }
+            return messageJSON(message, imageIds: message.kind == "photo" ? ids : [], itemId: ids.first)
         }
         messages = position == "bottom" ? Array(messages.suffix(400)) : Array(messages.prefix(400))
         var data: [String: Any] = ["messages": messages, "atStart": atStart, "observedAt": ISO8601DateFormatter().string(from: Date())]
@@ -324,6 +336,7 @@ final class RoomSession {
 
     private func forget(_ token: String) {
         registry.remove(token)
+        dateTexts = dateTexts.filter { !$0.key.hasPrefix(token + "/") }
         stage.clear(token: token)
         elementIDs.removeValue(forKey: token)
     }

@@ -1,5 +1,7 @@
 import Foundation
 import CoreGraphics
+import CoreText
+import AppKit
 
 enum CaptureTests {
     static func run() throws {
@@ -18,5 +20,24 @@ enum CaptureTests {
         do { try ensureCaptureAllowed(preflight: { false }); ParserTests.check(false, "missing permission is reported") }
         catch let error as HostError { ParserTests.check(error.code == "CAPTURE_DENIED", "missing permission is reported") }
         ParserTests.check((try? ensureCaptureAllowed(preflight: { true })) != nil, "granted permission passes")
+    }
+}
+
+enum DateOCRTests {
+    static func run() throws {
+        // A synthetic date pill rendered with Core Text, read back with on-device Vision text recognition.
+        let ctx = ImageCropTests.context(560, 64)
+        ctx.setFillColor(CGColor(red: 0.85, green: 0.88, blue: 0.92, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 560, height: 64))
+        let font = CTFontCreateWithName("Apple SD Gothic Neo" as CFString, 30, nil)
+        let text = NSAttributedString(string: "2026년 10월 30일 목요일", attributes: [.font: font, .foregroundColor: CGColor(gray: 0.2, alpha: 1)])
+        ctx.textPosition = CGPoint(x: 40, y: 20)
+        CTLineDraw(CTLineCreateWithAttributedString(text), ctx)
+        let recognized = recognizeText(ctx.makeImage()!)
+        ParserTests.check(recognized?.contains("10월 30일") == true, "date text read from a capture")
+        ParserTests.check(recognizeText(ImageCropTests.context(40, 20).makeImage()!) == nil, "blank capture yields no text")
+        ParserTests.check(dateLabel("目 2026년 10월 29일 수요일") == "2026년 10월 29일 수요일", "icon misread before the date is dropped")
+        ParserTests.check(dateLabel("2026년 1월 2일 금요일 >") == "2026년 1월 2일 금요일", "trailing marks dropped")
+        ParserTests.check(dateLabel("날짜가 아닌 글") == nil, "non-date text is not shown as a date")
     }
 }

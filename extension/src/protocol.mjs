@@ -1,6 +1,6 @@
 // Native protocol v1: command list, request params and response shapes for both directions.
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
-const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
+const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
 export const COMMANDS = [...BASE_COMMANDS, ...ROOM_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -26,7 +26,7 @@ export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 // The host answers one request at a time; a send can hold it for about 6 s while it confirms, so anything
 // queued behind it waits longer than the port default. Link previews run apart but may take up to 5 s.
 const TIMEOUTS = {
-  getLinkPreview: 8000, getVisibleChats: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000,
+  getLinkPreview: 8000, getVisibleChats: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
   showInKakao: 15000, closeRoom: 15000, sendMessage: 15000, stagePhoto: 15000, sendPhotos: 20000,
 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
@@ -60,6 +60,7 @@ const PARAMS = {
   getRoomMessages: p => objectWithKeys(p, ['roomToken', 'position']) && isId(p.roomToken) && ['bottom', 'older'].includes(p.position),
   getRoomImage: p => objectWithKeys(p, ['roomToken', 'imageId']) && isId(p.roomToken) && isId(p.imageId),
   showInKakao: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
+  getRoomDate: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
   getLinkPreview: p => objectWithKeys(p, ['url']) && isHttpUrl(p.url),
   sendMessage: p => objectWithKeys(p, ['roomToken', 'text', 'draftAtOpen', 'requestId']) && isId(p.roomToken)
     && codePoints(p.text, MAX_TEXT, { allowEmpty: false }) && codePoints(p.draftAtOpen, MAX_TEXT) && isId(p.requestId),
@@ -77,8 +78,12 @@ export function validateParams(command, params) {
   if (!check(params)) badRequest();
 }
 
+const isPlacedImage = i => objectWithKeys(i, ['imageId', 'x', 'y', 'width', 'height']) && isId(i.imageId)
+  && isCount(i.x, false) && isCount(i.y, false) && isSize(i.width) && isSize(i.height);
+
 function isMessage(m) {
-  return objectWithKeys(m, ['kind', 'mine', 'sender', 'time', 'text', 'unreadCount', 'imageId', 'itemId', 'width', 'height', 'urls'])
+  return objectWithKeys(m, ['kind', 'mine', 'sender', 'time', 'text', 'unreadCount', 'imageId', 'itemId', 'width', 'height', 'urls', 'images'])
+    && Array.isArray(m.images) && m.images.length <= 20 && m.images.every(isPlacedImage)
     && MESSAGE_KINDS.has(m.kind) && typeof m.mine === 'boolean' && boundedText(m.sender, 500, true) && boundedText(m.time, 100, true)
     && codePoints(m.text, MAX_TEXT, { nullable: true }) && isCount(m.unreadCount) && (m.imageId === null || isId(m.imageId))
     && (m.itemId === null || isId(m.itemId)) && (m.width === null || isSize(m.width)) && (m.height === null || isSize(m.height))
@@ -92,6 +97,7 @@ const DATA = {
     && d.messages.every(isMessage) && typeof d.atStart === 'boolean' && typeof d.observedAt === 'string' && ISO_TIME.test(d.observedAt),
   getRoomImage: isImage,
   showInKakao: d => objectWithKeys(d, ['shown']) && d.shown === true,
+  getRoomDate: d => objectWithKeys(d, ['text']) && typeof d.text === 'string' && d.text.length > 0 && d.text.length <= 100,
   getLinkPreview: d => objectWithKeys(d, ['url', 'title', 'description', 'siteName', 'image']) && isHttpUrl(d.url)
     && boundedText(d.title, 500, true) && boundedText(d.description, 2000, true) && boundedText(d.siteName, 200, true)
     && (d.image === null || isImage(d.image)),

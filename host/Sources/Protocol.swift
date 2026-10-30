@@ -9,11 +9,11 @@ let maximumRequests = 180
 let largeFrameSeconds: UInt64 = 10
 
 let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
-let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "showInKakao", "getLinkPreview",
+let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
+let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -105,7 +105,7 @@ func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
         return keys(["roomToken", "position"]) && isIdentifier(params["roomToken"]) && ["bottom", "older"].contains(params["position"] as? String ?? "")
     case "getRoomImage":
         return keys(["roomToken", "imageId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["imageId"])
-    case "showInKakao":
+    case "showInKakao", "getRoomDate":
         return keys(["roomToken", "itemId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["itemId"])
     case "getLinkPreview":
         guard keys(["url"]), isText(params["url"], max: 2048, allowEmpty: false), let url = (params["url"] as? String)?.lowercased() else { return false }

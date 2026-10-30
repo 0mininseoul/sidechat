@@ -1,19 +1,21 @@
 import { mockConversation } from './mock-data.mjs';
 
 // Synthetic messenger adapter for the offline sample and the web preview. Nothing here comes from an account.
-const base = { sender: null, time: null, text: null, unreadCount: null, imageId: null, itemId: null, width: null, height: null, urls: [] };
+const base = { sender: null, time: null, text: null, unreadCount: null, imageId: null, itemId: null, width: null, height: null, urls: [], images: [] };
 const photoSvg = hue => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><defs><linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 72%)"/><stop offset="1" stop-color="hsl(${hue + 40} 60% 52%)"/></linearGradient></defs><rect width="480" height="360" fill="url(#g)"/><circle cx="330" cy="140" r="46" fill="#fff" opacity=".7"/><path d="M0 300 140 170l90 90 70-60 180 160H0Z" fill="#0003"/></svg>`);
 
 function convert(chatId) {
   const sample = mockConversation(chatId).map(m => ({ ...base, kind: 'text', mine: m.mine, sender: m.mine ? null : m.sender, time: m.time, text: m.text, unreadCount: m.mine ? 1 : 0 }));
   if (chatId !== 'mock-1') return [{ ...base, kind: 'date', mine: false, text: '오늘' }, ...sample];
   return [
-    { ...base, kind: 'date', mine: false, text: '오늘' },
+    { ...base, kind: 'date', mine: false, itemId: 'mock-date-1' },
     { ...base, kind: 'system', mine: false, text: '샘플 동료님이 들어왔습니다.' },
     sample[0],
     { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:39', text: '참고 글이에요 https://example.com/article', unreadCount: 0, urls: ['https://example.com/article'] },
     { ...base, kind: 'photo', mine: false, sender: '샘플 동료', time: '오후 2:39', unreadCount: 0, imageId: 'mock-photo-1', itemId: 'mock-item-1', width: 240, height: 180 },
     sample[1],
+    { ...base, kind: 'photo', mine: true, time: '오후 2:40', unreadCount: 1, imageId: 'mock-b1', itemId: 'mock-b1', width: 255, height: 255,
+      images: [{ imageId: 'mock-b1', x: 0, y: 0, width: 127, height: 255 }, { imageId: 'mock-b2', x: 128, y: 0, width: 127, height: 127 }, { imageId: 'mock-b3', x: 128, y: 128, width: 127, height: 127 }] },
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', unreadCount: 0, itemId: 'mock-item-2' },
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '반가워요! 잘 부탁해요', unreadCount: 0, itemId: 'mock-item-3' },
     { ...base, kind: 'file', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '회의자료.pdf', unreadCount: 0 },
@@ -33,6 +35,7 @@ export function createMockAdapter({ delay = ms => new Promise(resolve => setTime
     },
     async getImage(token, imageId) { await delay(300); return { mime: 'image/svg+xml', base64: photoSvg(imageId.length * 37 % 360), width: 480, height: 360 }; },
     async showInKakao() { return { shown: true }; },
+    async getDate() { await delay(300); return { text: '2026년 10월 30일 목요일' }; },
     async getLinkPreview(url) { await delay(300); return { url, title: '합성 기사 제목', description: '미리보기 화면을 확인하기 위한 가상 설명이에요.', siteName: 'example.com', image: null }; },
     async sendText(token, text) { await delay(400); rooms.get(token).messages.push({ ...base, kind: 'text', mine: true, time: '지금', text, unreadCount: 1 }); return { status: 'sent', draft: null }; },
     async stagePhoto(token, file) { return { stageId: `stage-${file.name?.length ?? 0}-${Math.random().toString(36).slice(2, 8)}` }; },

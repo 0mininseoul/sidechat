@@ -29,7 +29,7 @@ function fakeAdapter() {
       sendPhotos: () => ({ status: 'sent' }),
     },
   };
-  for (const name of ['openRoom', 'readRoom', 'getImage', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom']) adapter[name] = queue(name);
+  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom']) adapter[name] = queue(name);
   return adapter;
 }
 
@@ -223,4 +223,16 @@ test('a failed image is retried only when asked', async () => {
   assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
   await room.ensureImage('img-2', true);
   assert.equal(room.state.images['img-2'].status, 'ready');
+});
+
+test('date labels load once per divider and fall back to a plain line on failure', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getDate = [() => Promise.resolve({ text: '2026년 10월 30일 목요일' }), () => Promise.reject(new BridgeError('CAPTURE_FAILED'))];
+  await room.ensureDate('date-1');
+  await room.ensureDate('date-1');
+  assert.equal(room.state.dates['date-1'].text, '2026년 10월 30일 목요일');
+  await room.ensureDate('date-2');
+  assert.equal(room.state.dates['date-2'].status, 'fallback');
+  assert.equal(names(adapter).filter(n => n === 'getDate').length, 2);
 });

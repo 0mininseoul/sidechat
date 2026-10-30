@@ -26,8 +26,9 @@ enum RoomTests {
         let date = RoomRow(cells: [n("AXButton", 100, 60, 175, 28)])
         let rows = [date, other(name: "합성 친구", text: "안녕", time: nil), other(name: nil, text: "잘 지내?", time: "오후 3:12"),
                     mine("응 https://a.example/x 봐", time: "오후 3:13", unread: "1", links: ["https://a.example/x"])]
-        let messages = parseRoom(rows, window: window)
-        ParserTests.check(messages.count == 3, "date divider skipped")
+        let all = parseRoom(rows, window: window)
+        ParserTests.check(all.count == 4 && all[0].kind == "date" && all[0].imageNodes == [0], "date divider kept as a date message")
+        let messages = Array(all.dropFirst())
         ParserTests.check(messages[0].kind == "text" && !messages[0].mine && messages[0].sender == "합성 친구" && messages[0].time == nil, "first message of a group carries the sender")
         ParserTests.check(messages[1].sender == "합성 친구" && messages[1].time == "오후 3:12", "continuation inherits the sender and keeps its time")
         ParserTests.check(messages[2].mine && messages[2].sender == nil && messages[2].unreadCount == 1, "my message with unread count")
@@ -45,12 +46,16 @@ enum RoomTests {
         let strange = RoomRow(cells: [n("AXButton", 14, 1500, 36, 36, description: true), n("AXStaticText", 60, 1500, 21, 18, value: "합성 친구"),
                                       n("AXStaticText", 60, 1520, 60, 18, value: "파일"), n("AXStaticText", 60, 1540, 60, 18, value: "크기"), n("AXButton", 200, 1540, 40, 20, pressable: true)])
         let more = parseRoom([photo, bundle, emoticon, emoticonText, card, strange], window: window)
-        ParserTests.check(more.count == 7, "photo, bundle of 3, emoticon, emoticon with text, unknown; card row skipped")
-        ParserTests.check(more[0].kind == "photo" && more[0].mine && more[0].imageNode == 2 && more[0].width == 171 && more[0].height == 302, "photo with share button")
-        ParserTests.check(more[1...3].allSatisfy { $0.kind == "photo" && !$0.mine && $0.sender == "합성 친구" } && more[1...3].map(\.imageNode) == [4, 5, 6], "bundle splits into photos")
-        ParserTests.check(more[4].kind == "emoticon" && more[4].text == nil && more[4].imageNode == 1, "square image without share is an emoticon")
-        ParserTests.check(more[5].kind == "emoticon" && more[5].text == "같이 보내요" && more[5].imageNode == 0, "emoticon sent with text keeps the text")
-        ParserTests.check(more[6].kind == "unknown" && more[6].sender == "합성 친구", "unknown row is reported, not guessed")
+        ParserTests.check(more.count == 5, "photo, bundle, emoticon, emoticon with text, unknown; card row skipped")
+        ParserTests.check(more[0].kind == "photo" && more[0].mine && more[0].imageNodes == [2] && more[0].width == 171 && more[0].height == 302, "photo with share button")
+        ParserTests.check(more[1].kind == "photo" && !more[1].mine && more[1].sender == "합성 친구" && more[1].imageNodes == [4, 5, 6] && more[1].width == 255 && more[1].height == 255, "bundle is one photo message sized to its box")
+        ParserTests.check(more[2].kind == "emoticon" && more[2].text == nil && more[2].imageNodes == [1], "square image without share is an emoticon")
+        ParserTests.check(more[3].kind == "emoticon" && more[3].text == "같이 보내요" && more[3].imageNodes == [0], "emoticon sent with text keeps the text")
+        ParserTests.check(more[4].kind == "unknown" && more[4].sender == "합성 친구", "unknown row is reported, not guessed")
+        let box = more[1]
+        let json = messageJSON(box, imageIds: ["a", "b", "c"], itemId: "a")
+        let images = json["images"] as? [[String: Any]] ?? []
+        ParserTests.check(images.count == 3 && images[1]["x"] as? Int == 128 && images[1]["y"] as? Int == 0 && images[2]["y"] as? Int == 128 && json["imageId"] as? String == "a", "bundle images carry their offsets in the box")
 
         do { _ = try resolveOpenTarget([Chat(id: "visible-s-0", title: "합성", preview: nil, time: nil, unreadCount: nil, isSelf: false)], chatId: "visible-s-0", title: "다른 방"); check(false, "title change refused") }
         catch let error as HostError { check(error.code == "ROOM_CHANGED", "title change refused") }
@@ -87,13 +92,13 @@ enum RoomTests {
 enum RoomJSONTests {
     static func run() throws {
         let long = RoomMessage(kind: "text", mine: false, sender: String(repeating: "이", count: 600), time: String(repeating: "1", count: 120),
-                               text: String(repeating: "가", count: 12_000), unreadCount: 2, imageNode: nil, width: 0, height: nil,
+                               text: String(repeating: "가", count: 12_000), unreadCount: 2, imageNodes: [], imageFrames: [], width: 0, height: nil,
                                urls: (0..<25).map { "https://a.example/\($0)" } + ["https://a.example/" + String(repeating: "x", count: 3000)], rowIndex: 0)
-        let json = messageJSON(long, imageId: nil, itemId: "item-1")
+        let json = messageJSON(long, imageIds: [], itemId: "item-1")
         ParserTests.check((json["text"] as? String)?.unicodeScalars.count == 10_000, "message text capped at 10,000 code points")
         ParserTests.check((json["sender"] as? String)?.count == 500 && (json["time"] as? String)?.count == 100, "sender and time capped")
         ParserTests.check(json["width"] is NSNull, "zero sizes become null")
         ParserTests.check((json["urls"] as? [String])?.count == 20 && (json["urls"] as? [String])?.allSatisfy { $0.count <= 2048 } == true, "urls capped and long ones dropped")
-        ParserTests.check(json["itemId"] as? String == "item-1" && json["imageId"] is NSNull, "ids passed through")
+        ParserTests.check(json["itemId"] as? String == "item-1" && json["imageId"] is NSNull && (json["images"] as? [Any])?.isEmpty == true, "ids passed through")
     }
 }

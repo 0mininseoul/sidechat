@@ -9,7 +9,7 @@ const LIST_INTERVAL_IN_ROOM = 5000;
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
   draft: '', draftNotice: null, sending: null, attachments: [], attachError: null,
-  images: {}, previews: {}, loadingOlder: false, atStart: false, error: null, canSend: false,
+  images: {}, previews: {}, dates: {}, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 // One room at a time, driven through a messenger adapter. Every async result is checked against the
@@ -40,7 +40,7 @@ export class RoomModel {
 
   get state() {
     const s = this.#state;
-    return { ...s, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, sending: s.sending && { ...s.sending } };
+    return { ...s, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, sending: s.sending && { ...s.sending } };
   }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { for (const listener of this.#listeners) listener(this.state); }
@@ -220,6 +220,17 @@ export class RoomModel {
       entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
     }
     if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+  }
+
+  // Date dividers carry no readable text; their label is read from a capture once per divider.
+  async ensureDate(itemId) {
+    if (!this.#token || this.#state.dates[itemId]) return;
+    const generation = this.#generation;
+    this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
+    let entry;
+    try { entry = { status: 'ready', text: (await this.#adapter.getDate(this.#token, itemId)).text }; }
+    catch { entry = { status: 'fallback' }; }
+    if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
   }
 
   async ensurePreview(url) {
