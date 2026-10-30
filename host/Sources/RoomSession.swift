@@ -286,11 +286,7 @@ final class RoomSession {
         var messages: [[String: Any]] = parseRoom(rows, window: frame).map { message in
             let element = message.imageNode.map { elements[message.rowIndex][$0] }
             let itemId = element.map { id(for: $0, token: token) }
-            return ["kind": message.kind, "mine": message.mine, "sender": message.sender as Any? ?? NSNull(),
-                    "time": message.time as Any? ?? NSNull(), "text": message.text as Any? ?? NSNull(),
-                    "unreadCount": message.unreadCount as Any? ?? NSNull(),
-                    "imageId": (message.kind == "photo" ? itemId : nil) as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(),
-                    "width": message.width as Any? ?? NSNull(), "height": message.height as Any? ?? NSNull(), "urls": message.urls]
+            return messageJSON(message, imageId: message.kind == "photo" ? itemId : nil, itemId: itemId)
         }
         messages = position == "bottom" ? Array(messages.suffix(400)) : Array(messages.prefix(400))
         var data: [String: Any] = ["messages": messages, "atStart": atStart, "observedAt": ISO8601DateFormatter().string(from: Date())]

@@ -218,6 +218,7 @@ import Darwin
         try ImageCropTests.run()
         try LinkPreviewTests.run()
         try RoomTests.run()
+        try RoomJSONTests.run()
         try ListToleranceTests.run()
         try CaptureTests.run()
         try SenderTests.run()

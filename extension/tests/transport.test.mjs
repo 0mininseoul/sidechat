@@ -179,6 +179,8 @@ test('slow commands get a longer reply window than the port default', () => {
   bridge.request('hello').catch(() => {});
   bridge.request('getLinkPreview', { url: 'https://a.example/' }).catch(() => {});
   bridge.request('sendMessage', { roomToken: 'abcDEF0123456789', text: '안녕', draftAtOpen: '', requestId: 'send-1' }).catch(() => {});
-  assert.deepEqual(delays, [5000, 8000, 12000]);
+  bridge.request('getVisibleChats').catch(() => {});
+  // The host answers one request at a time, so a list read queued behind a send must not time out the port.
+  assert.deepEqual(delays, [5000, 8000, 15000, 15000]);
   bridge.disconnect();
 });

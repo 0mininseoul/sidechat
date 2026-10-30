@@ -141,3 +141,19 @@ struct FocusGuard {
         return result
     }
 }
+
+private func capped(_ text: String?, _ limit: Int) -> Any {
+    guard let text else { return NSNull() }
+    return String(String.UnicodeScalarView(text.unicodeScalars.prefix(limit)))
+}
+
+// Wire form of one message, trimmed to the protocol limits so an unusual message can never make the
+// extension reject the whole reply.
+func messageJSON(_ m: RoomMessage, imageId: String?, itemId: String?) -> [String: Any] {
+    let size = { (value: Int?) -> Any in value.flatMap { $0 > 0 ? $0 : nil } ?? NSNull() }
+    return ["kind": m.kind, "mine": m.mine, "sender": capped(m.sender, 500), "time": capped(m.time, 100),
+            "text": capped(m.text, 10_000), "unreadCount": m.unreadCount as Any? ?? NSNull(),
+            "imageId": imageId as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(),
+            "width": size(m.width), "height": size(m.height),
+            "urls": Array(m.urls.filter { $0.count <= 2048 }.prefix(20))]
+}

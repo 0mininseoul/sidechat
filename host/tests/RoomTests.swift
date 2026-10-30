@@ -83,3 +83,17 @@ enum RoomTests {
     }
     static func check(_ condition: Bool, _ name: String) { ParserTests.check(condition, name) }
 }
+
+enum RoomJSONTests {
+    static func run() throws {
+        let long = RoomMessage(kind: "text", mine: false, sender: String(repeating: "이", count: 600), time: String(repeating: "1", count: 120),
+                               text: String(repeating: "가", count: 12_000), unreadCount: 2, imageNode: nil, width: 0, height: nil,
+                               urls: (0..<25).map { "https://a.example/\($0)" } + ["https://a.example/" + String(repeating: "x", count: 3000)], rowIndex: 0)
+        let json = messageJSON(long, imageId: nil, itemId: "item-1")
+        ParserTests.check((json["text"] as? String)?.unicodeScalars.count == 10_000, "message text capped at 10,000 code points")
+        ParserTests.check((json["sender"] as? String)?.count == 500 && (json["time"] as? String)?.count == 100, "sender and time capped")
+        ParserTests.check(json["width"] is NSNull, "zero sizes become null")
+        ParserTests.check((json["urls"] as? [String])?.count == 20 && (json["urls"] as? [String])?.allSatisfy { $0.count <= 2048 } == true, "urls capped and long ones dropped")
+        ParserTests.check(json["itemId"] as? String == "item-1" && json["imageId"] is NSNull, "ids passed through")
+    }
+}
