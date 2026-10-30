@@ -89,9 +89,14 @@ func element(at path: String, in root: AXUIElement) throws -> AXUIElement {
 }
 
 // The self-chat row with zero unread messages, found through the shipped parser so no title is read here.
+// A read row has no badge, which the structural parser reports as nil (the same as 99+), so a nil count is
+// accepted only when the operator passes --confirmed-read after checking the self chat in KakaoTalk.
+let operatorConfirmedRead = CommandLine.arguments.contains("--confirmed-read")
 func selfRow(_ kakao: Kakao) throws -> AXUIElement {
     let chats = try KakaoVisibleReader().snapshot(sessionID: "probe").chats
-    guard let index = chats.firstIndex(where: { $0.isSelf && $0.unreadCount == 0 }) else { throw ProbeFailure.message("NO_READ_SELF_CHAT") }
+    guard let index = chats.firstIndex(where: { $0.isSelf && ($0.unreadCount == 0 || ($0.unreadCount == nil && operatorConfirmedRead)) }) else {
+        throw ProbeFailure.message("NO_READ_SELF_CHAT")
+    }
     guard let window = kakao.listWindow else { throw ProbeFailure.message("NO_LIST_WINDOW") }
     var tables: [[AXUIElement]] = []
     func walk(_ e: AXUIElement, _ depth: Int) {
@@ -199,10 +204,14 @@ struct Probe {
             case "tree":
                 guard args.count == 2, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE tree <window>") }
                 out(summaryJSON(try kakao.window(index)))
+            case "list-meta":
+                // Counts and flags only: which rows are the self chat and their unread counts.
+                let chats = try KakaoVisibleReader().snapshot(sessionID: "probe").chats
+                out(["rows": chats.count, "rowsMeta": chats.map { ["isSelf": $0.isSelf, "unread": $0.unreadCount.map { $0 as Any } ?? NSNull()] }])
             case "self-row":
                 out(summaryJSON(try selfRow(kakao), depth: 6))
             case "open":
-                guard args.count == 2 else { throw ProbeFailure.message("USAGE open press|confirm|return|<AXAction>") }
+                guard args.count >= 2 else { throw ProbeFailure.message("USAGE open press|confirm|return|<AXAction> [--confirmed-read]") }
                 let row = try selfRow(kakao)
                 let before = FocusState(kakao)
                 var result = AXError.success
