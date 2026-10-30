@@ -99,21 +99,31 @@ final class KakaoVisibleReader {
     }
 }
 
-private final class ResultBox: @unchecked Sendable {
+// One read at a time. A read that outlives its deadline is reported as AX_TIMEOUT and keeps running until its own
+// read budget stops it; reads requested meanwhile are refused instead of piling up. The process never exits over it,
+// so open room windows are still closed when the extension disconnects.
+final class DeadlineReader<Value>: @unchecked Sendable {
     private let lock = NSLock()
-    private var stored: Result<ChatSnapshot, HostError>?
-    func set(_ result: Result<ChatSnapshot, HostError>) { lock.lock(); stored = result; lock.unlock() }
-    func get() -> Result<ChatSnapshot, HostError>? { lock.lock(); defer { lock.unlock() }; return stored }
-}
-func readVisibleWithDeadline(sessionID: String) -> (Result<ChatSnapshot, HostError>, Bool) {
-    let done = DispatchSemaphore(value: 0)
-    let box = ResultBox()
-    DispatchQueue.global(qos: .userInitiated).async {
-        do { box.set(.success(try KakaoVisibleReader().snapshot(sessionID: sessionID))) }
-        catch let error as HostError { box.set(.failure(error)) }
-        catch { box.set(.failure(.structure)) }
-        done.signal()
+    private var busy = false
+    private var stored: Result<Value, HostError>?
+
+    func run(timeout: TimeInterval, _ body: @escaping () throws -> Value) -> Result<Value, HostError> {
+        lock.lock()
+        guard !busy else { lock.unlock(); return .failure(.axTimeout) }
+        busy = true
+        stored = nil
+        lock.unlock()
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<Value, HostError>
+            do { result = .success(try body()) }
+            catch let error as HostError { result = .failure(error) }
+            catch { result = .failure(.structure) }
+            self.lock.lock(); self.stored = result; self.busy = false; self.lock.unlock()
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + timeout) == .success else { return .failure(.axTimeout) }
+        lock.lock(); defer { lock.unlock() }
+        return stored ?? .failure(.axTimeout)
     }
-    guard done.wait(timeout: .now() + 2) == .success, let result = box.get() else { return (.failure(.axTimeout), true) }
-    return (result, false)
 }

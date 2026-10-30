@@ -39,10 +39,8 @@ final class RoomSession {
         let sameTitle = before.filter { !KakaoApp.isList($0) && KakaoApp.string($0, kAXTitleAttribute) == title }
         guard sameTitle.count <= 1 else { throw HostError.roomAmbiguous }
         let window: AXUIElement
-        let opened: Bool
         if let existing = sameTitle.first {
             window = existing
-            opened = false
         } else {
             _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
             let (snapshot, rows) = try KakaoVisibleReader().snapshotWithRows(sessionID: sessionID)
@@ -63,9 +61,8 @@ final class RoomSession {
                 }
                 throw HostError.roomUnavailable
             }
-            opened = true
         }
-        let token = registry.add(window, openedBySidechat: opened)
+        let token = registry.add(window)
         let draft = input(of: window).flatMap { KakaoApp.string($0, kAXValueAttribute) } ?? ""
         return ["roomToken": token, "title": title, "members": NSNull(),
                 "draft": String(String.UnicodeScalarView(draft.unicodeScalars.prefix(10_000)))]
@@ -319,7 +316,8 @@ final class RoomSession {
             if let field = input(of: entry.window), (KakaoApp.string(field, kAXValueAttribute) ?? "") != draft {
                 _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)
             }
-            if entry.openedBySidechat, let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
+            // The window closes even if it was already open: an open room window keeps marking messages read.
+            if let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
                 _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
             }
         }
@@ -328,7 +326,7 @@ final class RoomSession {
 
     func closeAll() {
         for token in Array(registry.entries.keys) {
-            guard let entry = try? registry.entry(token), entry.openedBySidechat,
+            guard let entry = try? registry.entry(token),
                   let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) else { continue }
             _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
         }

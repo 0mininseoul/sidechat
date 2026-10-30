@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import ApplicationServices
 
 signal(SIGPIPE, SIG_IGN)
 let transport = NativeTransport()
@@ -12,38 +13,42 @@ guard arguments.count == 2,
     exit(78)
 }
 let sessionID = UUID().uuidString.lowercased()
+// A busy KakaoTalk answers late; no single accessibility call may hold the host for more than a second.
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)
 var budget = RequestBudget()
 let linkFetcher = LinkPreviewFetcher()
 let linkQueue = DispatchQueue(label: "sidechat.link-preview", attributes: .concurrent)
 let backgroundWork = DispatchGroup()
 let rooms = RoomSession()
+let listReader = DeadlineReader<ChatSnapshot>()
+// Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read.
+func finish(_ code: Int32) -> Never {
+    rooms.closeAll()
+    exit(code)
+}
 while true {
     do {
         guard let payload = try transport.readFrame() else {
             // Let in-flight background replies reach the extension before exiting.
             _ = backgroundWork.wait(timeout: .now() + 6)
-            rooms.closeAll()
-            exit(0)
+            finish(0)
         }
-        guard budget.allow(at: ProcessInfo.processInfo.systemUptime) else { transport.writeResponse(errorResponse(.limit)); exit(65) }
+        guard budget.allow(at: ProcessInfo.processInfo.systemUptime) else { transport.writeResponse(errorResponse(.limit)); finish(65) }
         do {
             let request = try decodeRequest(payload)
             switch request.command {
             case "hello":
                 let readOnly = writeCommands.isDisjoint(with: implementedCommands)
-                guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": readOnly, "capabilities": implementedCommands])) else { exit(74) }
+                guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": readOnly, "capabilities": implementedCommands])) else { finish(74) }
             case "getMockChats":
-                guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { exit(74) }
+                guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { finish(74) }
             case "getVisibleChats":
-                let (result, timedOut) = readVisibleWithDeadline(sessionID: sessionID)
                 let response: [String: Any]
-                switch result {
+                switch listReader.run(timeout: 3, { try KakaoVisibleReader().snapshot(sessionID: sessionID) }) {
                 case .success(let snapshot): response = boundedListResponse(id: request.id, snapshot: snapshot)
                 case .failure(let error): response = errorResponse(error, id: request.id)
                 }
-                guard transport.writeResponse(response) else { exit(74) }
-                // A blocked OS call must not outlive this native host process.
-                if timedOut { exit(75) }
+                guard transport.writeResponse(response) else { finish(74) }
             case "getLinkPreview":
                 let id = request.id
                 let url = URL(string: request.params["url"] as? String ?? "")
@@ -74,15 +79,15 @@ while true {
                     }
                     response = successResponse(id: request.id, data: data)
                 } catch let error as HostError { response = errorResponse(error, id: request.id) }
-                guard transport.writeResponse(response) else { exit(74) }
+                guard transport.writeResponse(response) else { finish(74) }
             default: transport.writeResponse(errorResponse(.command, id: request.id))
             }
         } catch let failure as RequestFailure {
-            guard transport.writeResponse(errorResponse(failure.error, id: failure.id)) else { exit(74) }
+            guard transport.writeResponse(errorResponse(failure.error, id: failure.id)) else { finish(74) }
         }
     } catch let error as HostError {
-        transport.writeResponse(errorResponse(error)); exit(65)
+        transport.writeResponse(errorResponse(error)); finish(65)
     } catch {
-        transport.writeResponse(errorResponse(.frame)); exit(65)
+        transport.writeResponse(errorResponse(.frame)); finish(65)
     }
 }

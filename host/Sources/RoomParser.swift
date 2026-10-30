@@ -120,15 +120,14 @@ func safeToPressReturn(focusedRole: String?, inListWindow: Bool) -> Bool {
 struct RoomRegistry<Window> {
     struct Entry {
         let window: Window
-        let openedBySidechat: Bool
     }
     private(set) var entries: [String: Entry] = [:]
 
-    mutating func add(_ window: Window, openedBySidechat: Bool) -> String {
+    mutating func add(_ window: Window) -> String {
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         var token: String
         repeat { token = String((0..<24).map { _ in alphabet.randomElement()! }) } while entries[token] != nil
-        entries[token] = Entry(window: window, openedBySidechat: openedBySidechat)
+        entries[token] = Entry(window: window)
         return token
     }
     func entry(_ token: String) throws -> Entry {

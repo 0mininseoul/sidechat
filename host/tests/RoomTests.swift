@@ -74,7 +74,7 @@ enum RoomTests {
         check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
 
         var registry = RoomRegistry<NSObject>()
-        let token = registry.add(NSObject(), openedBySidechat: true)
+        let token = registry.add(NSObject())
         check(token.range(of: "\\A[A-Za-z0-9_-]{16,64}\\z", options: .regularExpression) != nil, "tokens use the request ID alphabet")
         check((try? registry.entry(token)) != nil, "token resolves")
         do { _ = try registry.entry("unknown-token-000"); check(false, "unknown token refused") }

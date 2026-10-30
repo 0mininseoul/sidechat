@@ -223,6 +223,7 @@ import Darwin
         try CaptureTests.run()
         try DateOCRTests.run()
         try SenderTests.run()
+        try StabilityTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }
