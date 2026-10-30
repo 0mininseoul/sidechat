@@ -3,6 +3,20 @@ import Darwin
 
 let maximumFrameBytes = 65_536
 let maximumRequests = 64
+let requestWindowSeconds: TimeInterval = 60
+
+// Caps the request rate instead of the session total, so an open panel can keep
+// re-reading the visible list while a runaway caller is still stopped.
+struct RequestBudget {
+    private var recent: [TimeInterval] = []
+
+    mutating func allow(at now: TimeInterval) -> Bool {
+        recent.removeAll { now - $0 >= requestWindowSeconds }
+        guard recent.count < maximumRequests else { return false }
+        recent.append(now)
+        return true
+    }
+}
 
 struct HostError: Error {
     let code: String
@@ -15,7 +29,7 @@ struct HostError: Error {
     static let request = HostError(code: "REQUEST_INVALID", message: "Request fields are invalid.")
     static let version = HostError(code: "VERSION_UNSUPPORTED", message: "Protocol version is unsupported.")
     static let command = HostError(code: "COMMAND_UNSUPPORTED", message: "Command is unsupported.")
-    static let limit = HostError(code: "REQUEST_LIMIT", message: "Native session request limit reached.")
+    static let limit = HostError(code: "REQUEST_LIMIT", message: "Native session request rate limit reached.")
     static let responseLarge = HostError(code: "RESPONSE_TOO_LARGE", message: "Response exceeds the size limit.")
     static let notTrusted = HostError(code: "AX_NOT_TRUSTED", message: "Accessibility access has not been granted.")
     static let notRunning = HostError(code: "KAKAO_NOT_RUNNING", message: "KakaoTalk is not running.")

@@ -12,12 +12,11 @@ guard arguments.count == 2,
     exit(78)
 }
 let sessionID = UUID().uuidString.lowercased()
-var requests = 0
+var budget = RequestBudget()
 while true {
     do {
         guard let payload = try transport.readFrame() else { exit(0) }
-        requests += 1
-        guard requests <= maximumRequests else { transport.writeResponse(errorResponse(.limit)); exit(65) }
+        guard budget.allow(at: ProcessInfo.processInfo.systemUptime) else { transport.writeResponse(errorResponse(.limit)); exit(65) }
         do {
             let request = try decodeRequest(payload)
             switch request.command {

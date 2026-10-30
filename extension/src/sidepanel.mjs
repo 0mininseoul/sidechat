@@ -68,7 +68,7 @@ function renderList(state) {
   $('chat-list').replaceChildren(fragment);
   restoreFocus?.focus({ preventScroll: true });
   $('empty-list').hidden = state.chats.length > 0;
-  $('empty-list').textContent = state.loading ? '목록을 가져오고 있어요.' : state.source === 'mock' ? '샘플 다시 보기를 눌러 가상 대화를 표시해 보세요.' : '연결 후 ‘보이는 목록 읽기’를 눌러 주세요.';
+  $('empty-list').textContent = state.loading ? '목록을 가져오고 있어요.' : state.source === 'mock' ? '샘플 다시 보기를 눌러 가상 대화를 표시해 보세요.' : state.connection === 'connected' ? '보이는 목록을 가져오고 있어요.' : '연결하면 카카오톡에 보이는 목록을 실시간으로 보여줘요.';
   $('chat-count').textContent = String(state.chats.length);
 }
 
@@ -116,7 +116,7 @@ function render(state) {
   $('connect').disabled = state.connection === 'connecting';
   $('refresh').textContent = state.loading ? '가져오는 중' : sample ? '샘플 다시 보기' : '보이는 목록 읽기';
   $('refresh').disabled = state.loading || (!sample && !connected);
-  const origin = sample ? state.listOrigin === 'host' ? '보조 프로그램에서 받은 가상 데이터예요.' : '직접 만든 가상 대화예요.' : '현재 화면에 보이는 목록의 일부만 읽어요.';
+  const origin = sample ? state.listOrigin === 'host' ? '보조 프로그램에서 받은 가상 데이터예요.' : '직접 만든 가상 대화예요.' : '현재 화면에 보이는 목록을 연결된 동안 실시간으로 읽어요.';
   $('list-caption').textContent = state.observedAt ? `${origin} 호스트 관찰 ${new Date(state.observedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : origin;
   $('safe-error').hidden = !state.error;
   $('safe-error').textContent = state.error ? errors[state.error] || fallbackError : '';
@@ -145,6 +145,8 @@ void prepareSidePanelOpener(globalThis.chrome).then(open => {
     });
   });
 });
+// Pause real-time reads while the panel is not on screen.
+document.addEventListener('visibilitychange', () => model.setActive(document.visibilityState === 'visible'));
 window.addEventListener('pagehide', () => model.dispose(), { once: true });
 model.subscribe(render);
 render(model.state);
