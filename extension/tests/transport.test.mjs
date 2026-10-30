@@ -9,9 +9,20 @@ test('unknown commands are rejected before they reach the native port', async ()
   const port = portFixture();
   const bridge = new NativeBridge({ connectNative: () => port });
   bridge.connect();
-  await assert.rejects(bridge.request('sendMessage'), { code: 'UNSUPPORTED_COMMAND' });
+  await assert.rejects(bridge.request('deleteMessage'), { code: 'UNSUPPORTED_COMMAND' });
+  await assert.rejects(bridge.request('sendMessage'), { code: 'INVALID_REQUEST' });
   assert.deepEqual(port.sent, []);
   bridge.disconnect();
+});
+
+test('room commands send their params in the versioned envelope', async () => {
+  const port = portFixture();
+  const bridge = new NativeBridge({ connectNative: () => port });
+  bridge.connect();
+  const pending = bridge.request('openRoom', { chatId: 'visible-s-0', title: '합성' });
+  assert.deepEqual(port.sent, [{ version: 1, id: 'sidechat-1', command: 'openRoom', params: { chatId: 'visible-s-0', title: '합성' } }]);
+  bridge.disconnect();
+  await assert.rejects(pending, { code: 'DISCONNECTED' });
 });
 
 test('connect uses the fixed host and sends only the versioned allowed envelope', async () => {

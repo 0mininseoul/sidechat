@@ -295,7 +295,7 @@ func boundedListResponse(id: String, snapshot: ChatSnapshot) -> [String: Any] {
     var chats = snapshot.chats
     while true {
         let candidate = successResponse(id: id, data: ChatSnapshot(source: snapshot.source, chats: chats, observedAt: snapshot.observedAt).json)
-        if let data = try? JSONSerialization.data(withJSONObject: candidate), data.count <= maximumFrameBytes { return candidate }
+        if let data = try? JSONSerialization.data(withJSONObject: candidate), data.count <= maximumListResponseBytes { return candidate }
         guard !chats.isEmpty else { return errorResponse(.responseLarge, id: id) }
         chats.removeLast()
     }

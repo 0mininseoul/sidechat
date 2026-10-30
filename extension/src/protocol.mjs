@@ -1,0 +1,144 @@
+// Native protocol v1: command list, request params and response shapes for both directions.
+export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
+const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
+const WRITE_COMMANDS = new Set(['openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
+export const COMMANDS = [...BASE_COMMANDS, ...ROOM_COMMANDS];
+const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'system', 'date', 'unknown']);
+const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
+export const MAX_TEXT = 10000;
+export const MAX_SMALL_REQUEST = 65536;
+export const MAX_PHOTO_REQUEST = 29360128;
+const LIMITS = { getRoomMessages: 262144, getRoomImage: 921600, getLinkPreview: 460800 };
+
+export class BridgeError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = 'BridgeError';
+    this.code = code;
+  }
+}
+
+export function responseLimit(command) { return LIMITS[command] ?? 65536; }
+
+function invalid() { throw new BridgeError('INVALID_RESPONSE'); }
+function badRequest() { throw new BridgeError('INVALID_REQUEST'); }
+
+function objectWithKeys(value, keys) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+function boundedText(value, maximum, nullable = false) {
+  return (nullable && value === null) || (typeof value === 'string' && value.length <= maximum);
+}
+// Message text limits count code points, matching the host.
+function codePoints(value, maximum, { nullable = false, allowEmpty = true } = {}) {
+  if (nullable && value === null) return true;
+  if (typeof value !== 'string') return false;
+  const count = [...value].length;
+  return count <= maximum && (allowEmpty || count > 0);
+}
+const isId = value => typeof value === 'string' && REQUEST_ID.test(value);
+const isCount = (value, nullable = true) => (nullable && value === null) || (Number.isSafeInteger(value) && value >= 0);
+const isSize = value => Number.isSafeInteger(value) && value > 0;
+const isImage = value => objectWithKeys(value, ['mime', 'base64', 'width', 'height']) && value.mime === 'image/jpeg'
+  && typeof value.base64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(value.base64) && isSize(value.width) && isSize(value.height);
+const isHttpUrl = value => typeof value === 'string' && value.length <= 2048 && /^https?:\/\//i.test(value);
+
+const PARAMS = {
+  openRoom: p => objectWithKeys(p, ['chatId', 'title']) && codePoints(p.chatId, 128, { allowEmpty: false }) && codePoints(p.title, 500, { allowEmpty: false }),
+  getRoomMessages: p => objectWithKeys(p, ['roomToken', 'position']) && isId(p.roomToken) && ['bottom', 'older'].includes(p.position),
+  getRoomImage: p => objectWithKeys(p, ['roomToken', 'imageId']) && isId(p.roomToken) && isId(p.imageId),
+  showInKakao: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
+  getLinkPreview: p => objectWithKeys(p, ['url']) && isHttpUrl(p.url),
+  sendMessage: p => objectWithKeys(p, ['roomToken', 'text', 'draftAtOpen', 'requestId']) && isId(p.roomToken)
+    && codePoints(p.text, MAX_TEXT, { allowEmpty: false }) && codePoints(p.draftAtOpen, MAX_TEXT) && isId(p.requestId),
+  stagePhoto: p => objectWithKeys(p, ['roomToken', 'format', 'base64']) && isId(p.roomToken) && PHOTO_FORMATS.has(p.format)
+    && typeof p.base64 === 'string' && p.base64.length > 0 && p.base64.length <= MAX_PHOTO_REQUEST,
+  sendPhotos: p => objectWithKeys(p, ['roomToken', 'stageIds', 'requestId']) && isId(p.roomToken) && isId(p.requestId)
+    && Array.isArray(p.stageIds) && p.stageIds.length >= 1 && p.stageIds.length <= 10 && p.stageIds.every(isId) && new Set(p.stageIds).size === p.stageIds.length,
+  closeRoom: p => objectWithKeys(p, ['roomToken', 'draft']) && isId(p.roomToken) && codePoints(p.draft, MAX_TEXT),
+};
+
+export function validateParams(command, params) {
+  if (!COMMANDS.includes(command)) throw new BridgeError('UNSUPPORTED_COMMAND');
+  const check = PARAMS[command];
+  if (!check) { if (params !== undefined) badRequest(); return; }
+  if (!check(params)) badRequest();
+}
+
+function isMessage(m) {
+  return objectWithKeys(m, ['kind', 'mine', 'sender', 'time', 'text', 'unreadCount', 'imageId', 'itemId', 'width', 'height', 'urls'])
+    && MESSAGE_KINDS.has(m.kind) && typeof m.mine === 'boolean' && boundedText(m.sender, 500, true) && boundedText(m.time, 100, true)
+    && codePoints(m.text, MAX_TEXT, { nullable: true }) && isCount(m.unreadCount) && (m.imageId === null || isId(m.imageId))
+    && (m.itemId === null || isId(m.itemId)) && (m.width === null || isSize(m.width)) && (m.height === null || isSize(m.height))
+    && Array.isArray(m.urls) && m.urls.length <= 20 && m.urls.every(isHttpUrl);
+}
+
+const DATA = {
+  openRoom: d => objectWithKeys(d, ['roomToken', 'title', 'members', 'draft']) && isId(d.roomToken) && boundedText(d.title, 500)
+    && isCount(d.members) && codePoints(d.draft, MAX_TEXT),
+  getRoomMessages: d => objectWithKeys(d, ['messages', 'atStart', 'observedAt']) && Array.isArray(d.messages) && d.messages.length <= 400
+    && d.messages.every(isMessage) && typeof d.atStart === 'boolean' && typeof d.observedAt === 'string' && ISO_TIME.test(d.observedAt),
+  getRoomImage: isImage,
+  showInKakao: d => objectWithKeys(d, ['shown']) && d.shown === true,
+  getLinkPreview: d => objectWithKeys(d, ['url', 'title', 'description', 'siteName', 'image']) && isHttpUrl(d.url)
+    && boundedText(d.title, 500, true) && boundedText(d.description, 2000, true) && boundedText(d.siteName, 200, true)
+    && (d.image === null || isImage(d.image)),
+  sendMessage: d => objectWithKeys(d, ['status', 'draft']) && ['sent', 'unconfirmed', 'draftChanged'].includes(d.status)
+    && (d.status === 'draftChanged' ? codePoints(d.draft, MAX_TEXT) : d.draft === null),
+  stagePhoto: d => objectWithKeys(d, ['stageId']) && isId(d.stageId),
+  sendPhotos: d => objectWithKeys(d, ['status']) && ['sent', 'unconfirmed'].includes(d.status),
+  closeRoom: d => objectWithKeys(d, ['closed']) && d.closed === true,
+};
+
+function validateHello(data) {
+  if (!objectWithKeys(data, ['readOnly', 'capabilities']) || typeof data.readOnly !== 'boolean' || !Array.isArray(data.capabilities)) invalid();
+  const capabilities = new Set(data.capabilities);
+  if (capabilities.size !== data.capabilities.length || !BASE_COMMANDS.every(c => capabilities.has(c))
+    || !data.capabilities.every(c => COMMANDS.includes(c))) invalid();
+  if (data.readOnly !== !data.capabilities.some(c => WRITE_COMMANDS.has(c))) invalid();
+  return { readOnly: data.readOnly, capabilities: [...data.capabilities] };
+}
+
+function validateList(data, command) {
+  const source = command === 'getMockChats' ? 'mock' : 'kakao-visible';
+  if (!objectWithKeys(data, ['source', 'chats', 'observedAt', 'partial']) || data.source !== source
+    || data.partial !== true || !Array.isArray(data.chats) || data.chats.length > 100
+    || typeof data.observedAt !== 'string' || !ISO_TIME.test(data.observedAt)
+    || !Number.isFinite(Date.parse(data.observedAt))) invalid();
+  const ids = new Set();
+  const chats = data.chats.map(chat => {
+    if (!objectWithKeys(chat, ['id', 'title', 'preview', 'time', 'unreadCount', 'isSelf'])
+      || !boundedText(chat.id, 128) || !chat.id.length || ids.has(chat.id)
+      || (source === 'mock' && !MOCK_IDS.has(chat.id))
+      || !boundedText(chat.title, 500) || !boundedText(chat.preview, 4000, true)
+      || !boundedText(chat.time, 100, true) || typeof chat.isSelf !== 'boolean'
+      || !(chat.unreadCount === null || (Number.isSafeInteger(chat.unreadCount) && chat.unreadCount >= 0))) invalid();
+    ids.add(chat.id);
+    return { id: chat.id, title: chat.title, preview: chat.preview, time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf };
+  });
+  return { source, chats, observedAt: data.observedAt, partial: true };
+}
+
+export function validateResponse(message, request) {
+  if (!COMMANDS.includes(request.command)) throw new BridgeError('UNSUPPORTED_COMMAND');
+  if (!REQUEST_ID.test(request.id) || !message || message.version !== 1 || message.id !== request.id || typeof message.ok !== 'boolean') invalid();
+  let size;
+  try { size = new TextEncoder().encode(JSON.stringify(message)).length; } catch { invalid(); }
+  if (size > responseLimit(request.command)) invalid();
+  if (!message.ok) {
+    if (!objectWithKeys(message, ['version', 'id', 'ok', 'error'])
+      || !objectWithKeys(message.error, ['code', 'message'])
+      || typeof message.error.code !== 'string' || !/^[A-Z_]{1,64}$/.test(message.error.code)
+      || !boundedText(message.error.message, 500)) invalid();
+    return { ok: false, code: message.error.code };
+  }
+  if (!objectWithKeys(message, ['version', 'id', 'ok', 'data'])) invalid();
+  if (request.command === 'hello') return { ok: true, data: validateHello(message.data) };
+  if (BASE_COMMANDS.includes(request.command)) return { ok: true, data: validateList(message.data, request.command) };
+  if (!DATA[request.command](message.data)) invalid();
+  return { ok: true, data: message.data };
+}

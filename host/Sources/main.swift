@@ -21,7 +21,8 @@ while true {
             let request = try decodeRequest(payload)
             switch request.command {
             case "hello":
-                guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": true, "capabilities": ["hello", "getMockChats", "getVisibleChats"]])) else { exit(74) }
+                let readOnly = writeCommands.isDisjoint(with: implementedCommands)
+                guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": readOnly, "capabilities": implementedCommands])) else { exit(74) }
             case "getMockChats":
                 guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { exit(74) }
             case "getVisibleChats":

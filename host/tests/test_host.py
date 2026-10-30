@@ -102,8 +102,26 @@ class HostTests(unittest.TestCase):
         self.assertEqual(messages[0]['error']['code'], 'FRAME_INVALID')
 
     def test_oversized_frame(self):
-        messages, _ = self.run_host(struct.pack('<I', 65537))
+        messages, _ = self.run_host(struct.pack('<I', 29360129))
         self.assertEqual(messages[0]['error']['code'], 'FRAME_TOO_LARGE')
+
+    def test_large_frame_only_for_stagePhoto(self):
+        payload = json.dumps(self.request()).encode()
+        payload += b' ' * (65537 - len(payload))
+        messages, _ = self.run_host(frame(payload))
+        self.assertEqual(messages[0]['error']['code'], 'REQUEST_TOO_LARGE')
+
+    def test_params_required_and_forbidden(self):
+        room = {'chatId': 'visible-s-0', 'title': '합성'}
+        cases = [(self.request(command='openRoom'), 'REQUEST_INVALID'),
+                 (self.request(command='openRoom', params=dict(room, extra=1)), 'REQUEST_INVALID'),
+                 (self.request(command='getRoomMessages', params={'roomToken': 'abcDEF0123456789', 'position': 'top'}), 'REQUEST_INVALID'),
+                 (self.request(command='getLinkPreview', params={'url': 'file:///etc/hosts'}), 'REQUEST_INVALID'),
+                 (self.request(command='openRoom', params=room), 'COMMAND_UNSUPPORTED')]
+        for value, code in cases:
+            with self.subTest(value=value):
+                messages, _ = self.run_host(frame(value))
+                self.assertEqual(messages[0]['error']['code'], code)
 
     def test_empty_frame(self):
         messages, _ = self.run_host(struct.pack('<I', 0))
@@ -152,7 +170,7 @@ class HostTests(unittest.TestCase):
                 self.assertEqual(messages[0]['error']['code'], 'VERSION_UNSUPPORTED')
 
     def test_commands_allowlist(self):
-        for value in ['open', 'sendMessage', 'getChats', '', 1, None]:
+        for value in ['open', 'deleteMessage', 'getChats', '', 1, None]:
             with self.subTest(value=value):
                 messages, _ = self.run_host(frame(self.request(command=value)))
                 self.assertEqual(messages[0]['error']['code'], 'COMMAND_UNSUPPORTED')
@@ -164,9 +182,9 @@ class HostTests(unittest.TestCase):
         self.assertEqual([message['id'] for message in messages], ['one', 'two'])
 
     def test_request_limit(self):
-        messages, code = self.run_host(frame(self.request()) * 65)
+        messages, code = self.run_host(frame(self.request()) * 181)
         self.assertNotEqual(code, 0)
-        self.assertEqual(len(messages), 65)
+        self.assertEqual(len(messages), 181)
         self.assertEqual(messages[-1]['error']['code'], 'REQUEST_LIMIT')
 
     def test_bad_json_followed_by_valid_request(self):
