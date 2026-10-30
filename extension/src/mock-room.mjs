@@ -41,5 +41,6 @@ export function createMockAdapter({ delay = ms => new Promise(resolve => setTime
     async stagePhoto(token, file) { return { stageId: `stage-${file.name?.length ?? 0}-${Math.random().toString(36).slice(2, 8)}` }; },
     async sendPhotos(token, stageIds) { await delay(500); for (const id of stageIds) rooms.get(token).messages.push({ ...base, kind: 'photo', mine: true, time: '지금', unreadCount: 1, imageId: `mock-${id}`, width: 240, height: 180 }); return { status: 'sent' }; },
     async closeRoom() { return { closed: true }; },
+    async openCaptureSettings() { return { opened: true }; },
   };
 }

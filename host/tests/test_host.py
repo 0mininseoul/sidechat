@@ -54,7 +54,11 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos']}}])
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings']}}])
+
+    def test_capture_settings_open_without_touching_the_system_in_tests(self):
+        messages, _ = self.run_host(frame(self.request(command='openCaptureSettings')))
+        self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {'opened': True}}])
 
     def test_link_preview_refuses_loopback(self):
         messages, _ = self.run_host(frame(self.request(command='getLinkPreview', params={'url': 'http://127.0.0.1/'})))
@@ -121,6 +125,7 @@ class HostTests(unittest.TestCase):
                  (self.request(command='openRoom', params=dict(room, extra=1)), 'REQUEST_INVALID'),
                  (self.request(command='getRoomMessages', params={'roomToken': 'abcDEF0123456789', 'position': 'top'}), 'REQUEST_INVALID'),
                  (self.request(command='getLinkPreview', params={'url': 'file:///etc/hosts'}), 'REQUEST_INVALID'),
+                 (self.request(command='openCaptureSettings', params={}), 'REQUEST_INVALID'),
                  (self.request(command='openRoom', params=room), 'KAKAO_NOT_RUNNING')]
         for value, code in cases:
             with self.subTest(value=value):

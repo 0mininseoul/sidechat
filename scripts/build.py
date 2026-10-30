@@ -5,6 +5,8 @@ import os
 import plistlib
 import subprocess
 
+from signing import signing_identity
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
 BUILD.mkdir(exist_ok=True)
@@ -31,5 +33,8 @@ if not sources:
 command = ['swiftc', '-O', '-module-cache-path', str(cache), '-o', str(macos / 'SidechatHost')]
 command += [str(p) for p in sources] + [str(ROOT / 'host/GeneratedOrigin.swift')]
 subprocess.run(command, cwd=ROOT, check=True)
-subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', 'com.sidechat.host', str(bundle)], check=True)
+listing = subprocess.run(['security', 'find-identity', '-v', '-p', 'codesigning'], capture_output=True, text=True).stdout
+sign_as = signing_identity(listing, os.environ.get('SIDECHAT_CODESIGN_IDENTITY'))
+subprocess.run(['codesign', '--force', '--sign', sign_as, '--identifier', 'com.sidechat.host', str(bundle)], check=True)
+print('Signed native host', 'ad hoc' if sign_as == '-' else 'with a development certificate')
 print('Built Sidechat host and extension:', identity['extensionId'])

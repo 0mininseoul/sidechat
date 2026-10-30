@@ -11,9 +11,11 @@ let largeFrameSeconds: UInt64 = 10
 let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
+// Commands that never touch KakaoTalk and take no params.
+let utilityCommands = ["openCaptureSettings"]
 let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
+let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -156,7 +158,7 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String, (baseCommands + roomCommands).contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + roomCommands + utilityCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
     let params = fields["params"] as? [String: Any]

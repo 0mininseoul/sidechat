@@ -28,6 +28,7 @@ export class RoomModel {
   #active = true;
   #halted = false;
   #nextAttachment = 0;
+  #captureHelp = false;
   #listeners = new Set();
 
   constructor({ adapter, listModel, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), roomIntervalMs = 2000 }) {
@@ -40,7 +41,7 @@ export class RoomModel {
 
   get state() {
     const s = this.#state;
-    return { ...s, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, sending: s.sending && { ...s.sending } };
+    return { ...s, captureHelp: this.#captureHelp, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, sending: s.sending && { ...s.sending } };
   }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { for (const listener of this.#listeners) listener(this.state); }
@@ -220,6 +221,14 @@ export class RoomModel {
       entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
     }
     if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+  }
+
+  // Opens System Settings at Screen Recording on the user's click; afterwards photos explain the next step.
+  async openCaptureSettings() {
+    try { await this.#adapter.openCaptureSettings(); }
+    catch (error) { this.#set({ error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' }); return; }
+    this.#captureHelp = true;
+    this.#emit();
   }
 
   // Date dividers carry no readable text; their label is read from a capture once per divider.

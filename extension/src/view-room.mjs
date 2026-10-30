@@ -24,8 +24,23 @@ function meta(message, showTime) {
   return box;
 }
 
+// Photos come from a capture of the KakaoTalk window, which macOS allows only with Screen Recording on.
+function captureDenied(room, handlers, retry) {
+  const box = element('div', 'photo placeholder denied');
+  const action = element('button', 'chip', room.captureHelp ? '다시 시도' : '권한 설정 열기');
+  action.type = 'button';
+  action.addEventListener('click', room.captureHelp ? retry : () => handlers.onCaptureSettings());
+  box.append(element('span', null, room.captureHelp
+    ? '시스템 설정 › 화면 기록에서 ‘Sidechat 보조 앱’을 켠 뒤, 연결을 끊었다가 다시 연결해 주세요.'
+    : '사진을 보려면 Sidechat 보조 앱에 화면 기록 권한이 필요해요.'), action);
+  return box;
+}
+
 // A bundle keeps KakaoTalk's arrangement: each image is placed at its offset inside the bundle box.
 function bundle(message, room, handlers) {
+  if (message.images.some(image => room.images[image.imageId]?.code === 'CAPTURE_DENIED')) {
+    return captureDenied(room, handlers, () => message.images.forEach(image => handlers.onImage(image.imageId, true)));
+  }
   const width = Math.min(240, message.width);
   const scale = width / message.width;
   const box = element('button', 'bundle');
@@ -60,13 +75,15 @@ function photo(message, room, handlers, label) {
     if (message.itemId) button.addEventListener('click', () => handlers.onShow(message.itemId));
     else button.disabled = true;
     holder.append(button);
+  } else if (entry?.code === 'CAPTURE_DENIED') {
+    holder.append(captureDenied(room, handlers, () => handlers.onImage(message.imageId, true)));
   } else if (entry?.status === 'error') {
     const failed = element('div', 'photo placeholder');
     const retry = element('button', null, '다시 시도');
     retry.type = 'button';
     retry.className = 'chip';
     retry.addEventListener('click', () => handlers.onImage(message.imageId, true));
-    failed.append(element('span', null, entry.code === 'CAPTURE_DENIED' ? '사진을 보려면 화면 기록 권한이 필요해요' : '사진을 불러오지 못했어요'), retry);
+    failed.append(element('span', null, '사진을 불러오지 못했어요'), retry);
     holder.append(failed);
   } else {
     holder.append(element('div', 'photo placeholder', '불러오는 중'));

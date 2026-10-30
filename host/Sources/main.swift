@@ -40,6 +40,9 @@ while true {
             case "hello":
                 let readOnly = writeCommands.isDisjoint(with: implementedCommands)
                 guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": readOnly, "capabilities": implementedCommands])) else { finish(74) }
+            case "openCaptureSettings":
+                openCaptureSettings()
+                guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }
             case "getMockChats":
                 guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { finish(74) }
             case "getVisibleChats":

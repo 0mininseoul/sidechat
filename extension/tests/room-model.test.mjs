@@ -29,7 +29,7 @@ function fakeAdapter() {
       sendPhotos: () => ({ status: 'sent' }),
     },
   };
-  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom']) adapter[name] = queue(name);
+  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom', 'openCaptureSettings']) adapter[name] = queue(name);
   return adapter;
 }
 
@@ -258,4 +258,13 @@ test('a failed open stops the loading state', async () => {
   await room.open(chatA);
   assert.equal(room.state.loading, false);
   assert.equal(room.state.error, 'ROOM_CHANGED');
+});
+
+test('asking for the Screen Recording settings opens them once and shows what to do next', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  assert.equal(room.state.captureHelp, false);
+  await room.openCaptureSettings();
+  assert.equal(names(adapter).filter(name => name === 'openCaptureSettings').length, 1);
+  assert.equal(room.state.captureHelp, true);
 });

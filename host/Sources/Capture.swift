@@ -11,6 +11,15 @@ func ensureCaptureAllowed(preflight: () -> Bool = { CGPreflightScreenCaptureAcce
     guard preflight() else { throw HostError.captureDenied }
 }
 
+// Runs only when the user asks: macOS is asked to list this helper under Screen Recording (it may show its own
+// prompt), then System Settings opens at that list so the user can switch it on.
+func openCaptureSettings() {
+    #if !SIDECHAT_SYNTHETIC
+    _ = CGRequestScreenCaptureAccess()
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
+    #endif
+}
+
 func crop(capture: CGImage, scale: CGFloat, window: CGRect, element: CGRect, inset: CGFloat) throws -> CGImage {
     let rect = cropRect(element: element, window: window, scale: scale, inset: inset)
     guard !rect.isEmpty, CGRect(x: 0, y: 0, width: capture.width, height: capture.height).contains(rect),

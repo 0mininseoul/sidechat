@@ -138,6 +138,7 @@ function renderRoom(state) {
     onPreview: url => void room.ensurePreview(url),
     onDate: itemId => void room.ensureDate(itemId),
     onShow: itemId => void room.showInKakao(itemId),
+    onCaptureSettings: () => void room.openCaptureSettings(),
     onOpenLink: openLink,
   });
   if (atBottom) body.scrollTop = body.scrollHeight;

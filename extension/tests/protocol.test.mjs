@@ -20,6 +20,7 @@ const cases = {
   stagePhoto: [{ stageId: 'stage-1' }, { stageId: '' }],
   sendPhotos: [{ status: 'unconfirmed' }, { status: 'draftChanged' }],
   closeRoom: [{ closed: true }, { closed: true, extra: 1 }],
+  openCaptureSettings: [{ opened: true }, { opened: false }],
 };
 
 test('every room command accepts its valid shape and rejects a wrong one', () => {
@@ -47,7 +48,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 13);
+  assert.equal(COMMANDS.length, 14);
   assert.doesNotThrow(() => validateParams('hello', undefined));
   assert.throws(() => validateParams('hello', {}), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateParams('openRoom', undefined), { code: 'INVALID_REQUEST' });
@@ -68,4 +69,9 @@ test('a photo bundle carries each image with its place in the bundle', () => {
   assert.equal(ok('getRoomMessages', data).ok, true);
   bad('getRoomMessages', { ...data, messages: [{ ...bundle, images: [{ imageId: 'img-1', x: -1, y: 0, width: 1, height: 1 }] }] });
   bad('getRoomMessages', { ...data, messages: [{ ...bundle, images: undefined }] });
+});
+
+test('opening the Screen Recording settings takes no params', () => {
+  assert.doesNotThrow(() => validateParams('openCaptureSettings'));
+  assert.throws(() => validateParams('openCaptureSettings', { pane: 'x' }), { code: 'INVALID_REQUEST' });
 });

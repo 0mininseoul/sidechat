@@ -2,7 +2,8 @@
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
-export const COMMANDS = [...BASE_COMMANDS, ...ROOM_COMMANDS];
+const UTILITY_COMMANDS = ['openCaptureSettings'];
+export const COMMANDS = [...BASE_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -106,6 +107,7 @@ const DATA = {
   stagePhoto: d => objectWithKeys(d, ['stageId']) && isId(d.stageId),
   sendPhotos: d => objectWithKeys(d, ['status']) && ['sent', 'unconfirmed'].includes(d.status),
   closeRoom: d => objectWithKeys(d, ['closed']) && d.closed === true,
+  openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
 };
 
 function validateHello(data) {

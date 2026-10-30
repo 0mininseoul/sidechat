@@ -23,5 +23,6 @@ export function createKakaoAdapter(bridge) {
     stagePhoto: async (roomToken, file) => bridge.request('stagePhoto', { roomToken, format: PHOTO_TYPES[file.type], base64: await toBase64(file) }),
     sendPhotos: (roomToken, stageIds) => bridge.request('sendPhotos', { roomToken, stageIds, requestId: nextRequestId() }),
     closeRoom: (roomToken, draft) => bridge.request('closeRoom', { roomToken, draft }),
+    openCaptureSettings: () => bridge.request('openCaptureSettings'),
   };
 }
