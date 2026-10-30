@@ -30,7 +30,8 @@ test('the built Swift host and extension validator interoperate on hello and moc
     return validateResponse(message, request);
   });
   assert.equal(raw.length, 0);
-  assert.equal(responses[0].data.readOnly, true);
+  assert.equal(responses[0].data.readOnly, false);
+  assert.deepEqual(responses[0].data.capabilities, ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom']);
   assert.equal(responses[1].data.source, 'mock');
   assert.equal(responses[1].data.chats.length, 3);
   assert.deepEqual(responses[1].data.chats.map(chat => chat.id), ['mock-1', 'mock-2', 'mock-3']);

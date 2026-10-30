@@ -34,7 +34,7 @@ class HostTests(unittest.TestCase):
         (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigin = "' + ORIGIN + '"\n')
         cls.binary = BUILD / 'test-host'
         sources = sorted((HOST / 'Sources').glob('*.swift'))
-        command = ['swiftc', '-module-cache-path', str(BUILD / 'module-cache'), '-o', str(cls.binary)]
+        command = ['swiftc', '-D', 'SIDECHAT_SYNTHETIC', '-module-cache-path', str(BUILD / 'module-cache'), '-o', str(cls.binary)]
         command += [str(path) for path in sources] + [str(BUILD / 'TestOrigin.swift')]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:
@@ -54,7 +54,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': True, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview']}}])
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom']}}])
 
     def test_link_preview_refuses_loopback(self):
         messages, _ = self.run_host(frame(self.request(command='getLinkPreview', params={'url': 'http://127.0.0.1/'})))
@@ -121,7 +121,7 @@ class HostTests(unittest.TestCase):
                  (self.request(command='openRoom', params=dict(room, extra=1)), 'REQUEST_INVALID'),
                  (self.request(command='getRoomMessages', params={'roomToken': 'abcDEF0123456789', 'position': 'top'}), 'REQUEST_INVALID'),
                  (self.request(command='getLinkPreview', params={'url': 'file:///etc/hosts'}), 'REQUEST_INVALID'),
-                 (self.request(command='openRoom', params=room), 'COMMAND_UNSUPPORTED')]
+                 (self.request(command='openRoom', params=room), 'KAKAO_NOT_RUNNING')]
         for value, code in cases:
             with self.subTest(value=value):
                 messages, _ = self.run_host(frame(value))

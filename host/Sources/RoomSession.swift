@@ -1,0 +1,190 @@
+import Foundation
+import AppKit
+import ApplicationServices
+
+// Opens, reads and closes KakaoTalk room windows without bringing KakaoTalk forward (spec 7.3–7.7, 12a).
+// Every automatic action runs inside FocusGuard; nothing here activates KakaoTalk or raises a window.
+final class RoomSession {
+    private var registry = RoomRegistry<AXUIElement>()
+    private var elementIDs: [String: [(element: AXUIElement, id: String)]] = [:]
+    private var idCounter = 0
+    private let guardian = FocusGuard(frontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier })
+
+    private func app() throws -> (NSRunningApplication, AXUIElement) {
+        let application = try KakaoApp.locate()
+        return (application, KakaoApp.element(application))
+    }
+
+    private func isAlive(_ window: AXUIElement, in app: AXUIElement) -> Bool {
+        KakaoApp.windows(app).contains { CFEqual($0, window) }
+    }
+
+    private func input(of window: AXUIElement) -> AXUIElement? {
+        let areas = KakaoApp.children(window).filter { KakaoApp.role($0) == kAXScrollAreaRole }
+        let inputs = areas.compactMap { area in KakaoApp.children(area).first { KakaoApp.role($0) == kAXTextAreaRole } }
+        return inputs.max { (KakaoApp.frame($0)?.minY ?? 0) < (KakaoApp.frame($1)?.minY ?? 0) }
+    }
+
+    private func messageTable(of window: AXUIElement) -> (area: AXUIElement, table: AXUIElement)? {
+        for area in KakaoApp.children(window) where KakaoApp.role(area) == kAXScrollAreaRole {
+            if let table = KakaoApp.children(area).first(where: { KakaoApp.role($0) == kAXTableRole }) { return (area, table) }
+        }
+        return nil
+    }
+
+    func open(chatId: String, title: String, sessionID: String) throws -> [String: Any] {
+        let (application, app) = try app()
+        let list = try KakaoApp.listWindow(app)
+        let before = KakaoApp.windows(app)
+        let sameTitle = before.filter { !KakaoApp.isList($0) && KakaoApp.string($0, kAXTitleAttribute) == title }
+        guard sameTitle.count <= 1 else { throw HostError.roomAmbiguous }
+        let window: AXUIElement
+        let opened: Bool
+        if let existing = sameTitle.first {
+            window = existing
+            opened = false
+        } else {
+            _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
+            let (snapshot, rows) = try KakaoVisibleReader().snapshotWithRows(sessionID: sessionID)
+            let index = try resolveOpenTarget(snapshot.chats, chatId: chatId, title: title)
+            guard let rowIndex = Int(chatId.split(separator: "-").last ?? ""), rows.indices.contains(rowIndex), rowIndex == index || snapshot.chats[index].id == chatId else { throw HostError.roomChanged }
+            window = try guardian.run {
+                guard AXUIElementSetAttributeValue(rows[rowIndex], kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success else { throw HostError.roomUnavailable }
+                // Return opens the selected row only while KakaoTalk's focus is in the list, never on an input.
+                let focused = KakaoApp.copy(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+                let focusedWindow = focused.flatMap { KakaoApp.copy($0, kAXWindowAttribute) }.map { $0 as! AXUIElement }
+                guard safeToPressReturn(focusedRole: focused.map(KakaoApp.role), inListWindow: focusedWindow.map { CFEqual($0, list) } ?? false) else { throw HostError.inputFocused }
+                for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
+                for _ in 0..<20 {
+                    Thread.sleep(forTimeInterval: 0.1)
+                    let added = KakaoApp.windows(app).filter { candidate in !before.contains { CFEqual($0, candidate) } && !KakaoApp.isList(candidate) }
+                    if added.count == 1 { return added[0] }
+                    if added.count > 1 { throw HostError.roomAmbiguous }
+                }
+                throw HostError.roomUnavailable
+            }
+            opened = true
+        }
+        let token = registry.add(window, openedBySidechat: opened)
+        let draft = input(of: window).flatMap { KakaoApp.string($0, kAXValueAttribute) } ?? ""
+        return ["roomToken": token, "title": title, "members": NSNull(),
+                "draft": String(String.UnicodeScalarView(draft.unicodeScalars.prefix(10_000)))]
+    }
+
+    private func id(for element: AXUIElement, token: String) -> String {
+        if let known = elementIDs[token]?.first(where: { CFEqual($0.element, element) }) { return known.id }
+        idCounter += 1
+        let id = "item-\(idCounter)"
+        elementIDs[token, default: []].append((element, id))
+        return id
+    }
+
+    func element(token: String, id: String) throws -> (window: AXUIElement, element: AXUIElement) {
+        let entry = try registry.entry(token)
+        guard let element = elementIDs[token]?.first(where: { $0.id == id })?.element else { throw HostError.imageUnavailable }
+        return (entry.window, element)
+    }
+
+    func window(token: String) throws -> AXUIElement {
+        let entry = try registry.entry(token)
+        let (_, app) = try app()
+        guard isAlive(entry.window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        return entry.window
+    }
+
+    func inputElement(token: String) throws -> AXUIElement {
+        guard let field = input(of: try window(token: token)) else { throw HostError.roomUnavailable }
+        return field
+    }
+
+    private func readRows(_ table: AXUIElement, last: Int?) -> (rows: [RoomRow], elements: [[AXUIElement]]) {
+        var all = KakaoApp.children(table)
+        if let last { all = Array(all.suffix(last)) }
+        var rows: [RoomRow] = []
+        var elements: [[AXUIElement]] = []
+        for row in all.prefix(600) {
+            guard let cell = KakaoApp.children(row).first else { rows.append(RoomRow(cells: [])); elements.append([]); continue }
+            let parts = KakaoApp.children(cell)
+            elements.append(parts)
+            rows.append(RoomRow(cells: parts.map { part in
+                let role = KakaoApp.role(part)
+                var actions: CFArray?
+                AXUIElementCopyActionNames(part, &actions)
+                let links = role == kAXTextAreaRole ? KakaoApp.children(part).compactMap { link -> String? in
+                    (KakaoApp.copy(link, kAXURLAttribute) as? URL)?.absoluteString ?? KakaoApp.string(link, kAXTitleAttribute)
+                } : []
+                return RoomNode(role: role, frame: KakaoApp.frame(part) ?? .zero,
+                                value: [kAXStaticTextRole, kAXTextAreaRole].contains(role) ? KakaoApp.string(part, kAXValueAttribute) : nil,
+                                hasDescription: !(KakaoApp.string(part, kAXDescriptionAttribute) ?? "").isEmpty,
+                                pressable: ((actions as? [String]) ?? []).contains(kAXPressAction), links: links)
+            }))
+        }
+        return (rows, elements)
+    }
+
+    func read(token: String, position: String) throws -> [String: Any] {
+        let window = try window(token: token)
+        guard let (area, table) = messageTable(of: window), let frame = KakaoApp.frame(window) else { throw HostError.structure }
+        var atStart = false
+        if position == "older" {
+            let before = KakaoApp.children(table).count
+            try guardian.run {
+                if let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+                    _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
+                    Thread.sleep(forTimeInterval: 0.6)
+                }
+            }
+            atStart = KakaoApp.children(table).count == before
+        }
+        let (rows, elements) = readRows(table, last: position == "bottom" ? 60 : nil)
+        if position == "older", let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+            try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber) }
+        }
+        var messages: [[String: Any]] = parseRoom(rows, window: frame).map { message in
+            let element = message.imageNode.map { elements[message.rowIndex][$0] }
+            let itemId = element.map { id(for: $0, token: token) }
+            return ["kind": message.kind, "mine": message.mine, "sender": message.sender as Any? ?? NSNull(),
+                    "time": message.time as Any? ?? NSNull(), "text": message.text as Any? ?? NSNull(),
+                    "unreadCount": message.unreadCount as Any? ?? NSNull(),
+                    "imageId": (message.kind == "photo" ? itemId : nil) as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(),
+                    "width": message.width as Any? ?? NSNull(), "height": message.height as Any? ?? NSNull(), "urls": message.urls]
+        }
+        messages = position == "bottom" ? Array(messages.suffix(400)) : Array(messages.prefix(400))
+        var data: [String: Any] = ["messages": messages, "atStart": atStart, "observedAt": ISO8601DateFormatter().string(from: Date())]
+        // Keep the reply under the 256KB room-message cap by dropping the messages farthest from the read position.
+        while let encoded = try? JSONSerialization.data(withJSONObject: data), encoded.count > 250_000, !messages.isEmpty {
+            if position == "bottom" { messages.removeFirst() } else { messages.removeLast() }
+            data["messages"] = messages
+        }
+        return data
+    }
+
+    func close(token: String, draft: String) throws -> [String: Any] {
+        let entry = try registry.entry(token)
+        let (_, app) = try app()
+        defer { forget(token) }
+        guard isAlive(entry.window, in: app) else { return ["closed": true] }
+        try guardian.run {
+            if let field = input(of: entry.window), (KakaoApp.string(field, kAXValueAttribute) ?? "") != draft {
+                _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)
+            }
+            if entry.openedBySidechat, let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
+                _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+            }
+        }
+        return ["closed": true]
+    }
+
+    func closeAll() {
+        for token in Array(registry.entries.keys) {
+            guard let entry = try? registry.entry(token), entry.openedBySidechat,
+                  let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) else { continue }
+            _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        }
+    }
+
+    private func forget(_ token: String) {
+        registry.remove(token)
+        elementIDs.removeValue(forKey: token)
+    }
+}

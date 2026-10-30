@@ -13,7 +13,7 @@ let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "showInKakao"
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getLinkPreview"]
+let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -56,6 +56,7 @@ struct HostError: Error {
     static let photoTooLarge = HostError(code: "PHOTO_TOO_LARGE", message: "The photo is too large.")
     static let sendBusy = HostError(code: "SEND_BUSY", message: "Another send is still in progress.")
     static let focusGuard = HostError(code: "FOCUS_GUARD", message: "KakaoTalk took focus; the action was stopped.")
+    static let inputFocused = HostError(code: "KAKAO_INPUT_FOCUSED", message: "KakaoTalk focus is on a text input; the room was not opened.")
     static let responseLarge = HostError(code: "RESPONSE_TOO_LARGE", message: "Response exceeds the size limit.")
     static let notTrusted = HostError(code: "AX_NOT_TRUSTED", message: "Accessibility access has not been granted.")
     static let notRunning = HostError(code: "KAKAO_NOT_RUNNING", message: "KakaoTalk is not running.")

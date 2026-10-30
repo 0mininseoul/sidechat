@@ -218,6 +218,7 @@ import Darwin
         try ImageCropTests.run()
         try LinkPreviewTests.run()
         try RoomTests.run()
+        try ListToleranceTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }

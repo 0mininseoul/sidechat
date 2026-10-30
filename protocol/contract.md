@@ -78,7 +78,7 @@ Each message in `getRoomMessages` has these fields:
 
 An `emoticon` message carries the text sent with the emoticon in `text`, or `null` if it was sent alone. The emoticon picture is never sent; `itemId` lets the extension ask KakaoTalk to show it.
 
-**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `REQUEST_TOO_LARGE`.
+**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_INPUT_FOCUSED`, `REQUEST_TOO_LARGE`.
 
 **Rate limit:** at most 180 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits.
 

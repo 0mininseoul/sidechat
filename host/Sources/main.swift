@@ -16,11 +16,13 @@ var budget = RequestBudget()
 let linkFetcher = LinkPreviewFetcher()
 let linkQueue = DispatchQueue(label: "sidechat.link-preview", attributes: .concurrent)
 let backgroundWork = DispatchGroup()
+let rooms = RoomSession()
 while true {
     do {
         guard let payload = try transport.readFrame() else {
             // Let in-flight background replies reach the extension before exiting.
             _ = backgroundWork.wait(timeout: .now() + 6)
+            rooms.closeAll()
             exit(0)
         }
         guard budget.allow(at: ProcessInfo.processInfo.systemUptime) else { transport.writeResponse(errorResponse(.limit)); exit(65) }
@@ -54,6 +56,19 @@ while true {
                     catch { response = errorResponse(.linkFailed, id: id) }
                     transport.writeResponse(response)
                 }
+            case "openRoom", "getRoomMessages", "closeRoom":
+                let response: [String: Any]
+                do {
+                    let p = request.params
+                    let data: [String: Any]
+                    switch request.command {
+                    case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, sessionID: sessionID)
+                    case "getRoomMessages": data = try rooms.read(token: p["roomToken"] as! String, position: p["position"] as! String)
+                    default: data = try rooms.close(token: p["roomToken"] as! String, draft: p["draft"] as! String)
+                    }
+                    response = successResponse(id: request.id, data: data)
+                } catch let error as HostError { response = errorResponse(error, id: request.id) }
+                guard transport.writeResponse(response) else { exit(74) }
             default: transport.writeResponse(errorResponse(.command, id: request.id))
             }
         } catch let failure as RequestFailure {
