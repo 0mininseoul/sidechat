@@ -242,6 +242,8 @@ final class RoomSession {
     func window(token: String) throws -> AXUIElement {
         let entry = try registry.entry(token)
         let (_, app) = try app()
+        // A full-screen front window hides every KakaoTalk window from accessibility; the room is kept for later.
+        if KakaoApp.windows(app).isEmpty && KakaoApp.frontmostIsFullScreen() { throw HostError.fullScreen }
         guard isAlive(entry.window, in: app) else { forget(token); throw HostError.roomUnavailable }
         return entry.window
     }

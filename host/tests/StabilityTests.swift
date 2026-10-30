@@ -4,6 +4,8 @@ enum StabilityTests {
     static func check(_ condition: Bool, _ name: String) { ParserTests.check(condition, name) }
 
     static func run() throws {
+        check(missingListError(frontmostFullScreen: true).code == "KAKAO_FULL_SCREEN", "a full-screen front window explains the missing list")
+        check(missingListError(frontmostFullScreen: false).code == "WINDOW_UNAVAILABLE", "otherwise the list window is reported unavailable")
         let reader = DeadlineReader<Int>()
         check((try? reader.run(timeout: 1) { 7 }.get()) == 7, "a quick read returns its value")
         do { _ = try reader.run(timeout: 1) { throw HostError.structure }.get(); check(false, "a read error is passed through") }

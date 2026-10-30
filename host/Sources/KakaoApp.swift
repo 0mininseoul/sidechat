@@ -4,6 +4,8 @@ import ApplicationServices
 
 // Locating KakaoTalk and its windows. The list window is found by title among all windows: after a room
 // window closes, KakaoTalk can be left with no main window at all (spec 12a).
+func missingListError(frontmostFullScreen: Bool) -> HostError { frontmostFullScreen ? .fullScreen : .window }
+
 enum KakaoApp {
     static let bundleID = "com.kakao.KakaoTalkMac"
     static let listTitles: Set<String> = ["KakaoTalk", "카카오톡"]
@@ -46,7 +48,14 @@ enum KakaoApp {
 
     static func listWindow(_ app: AXUIElement) throws -> AXUIElement {
         let lists = windows(app).filter { isList($0) && (copy($0, kAXMinimizedAttribute) as? Bool) != true }
-        guard lists.count == 1 else { throw HostError.window }
+        guard lists.count == 1 else { throw lists.isEmpty ? missingListError(frontmostFullScreen: frontmostIsFullScreen()) : HostError.window }
         return lists[0]
+    }
+
+    // Accessibility lists only the windows on the current space, and a full-screen window has a space of its own.
+    static func frontmostIsFullScreen() -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              let window = copy(AXUIElementCreateApplication(front.processIdentifier), kAXFocusedWindowAttribute) else { return false }
+        return copy(window as! AXUIElement, "AXFullScreen") as? Bool == true
     }
 }

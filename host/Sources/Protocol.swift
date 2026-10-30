@@ -61,6 +61,7 @@ struct HostError: Error {
     static let notTrusted = HostError(code: "AX_NOT_TRUSTED", message: "Accessibility access has not been granted.")
     static let notRunning = HostError(code: "KAKAO_NOT_RUNNING", message: "KakaoTalk is not running.")
     static let appAmbiguous = HostError(code: "KAKAO_AMBIGUOUS", message: "KakaoTalk process cannot be identified safely.")
+    static let fullScreen = HostError(code: "KAKAO_FULL_SCREEN", message: "The front window is full screen; KakaoTalk windows on other spaces cannot be read.")
     static let window = HostError(code: "WINDOW_UNAVAILABLE", message: "KakaoTalk main chat-list window is unavailable.")
     static let list = HostError(code: "LIST_UNAVAILABLE", message: "A supported visible chat list could not be identified.")
     static let structure = HostError(code: "STRUCTURE_UNEXPECTED", message: "Visible chat-list structure is unsupported.")
