@@ -293,6 +293,31 @@ struct Probe {
                 let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
                 try await Task.sleep(nanoseconds: 700_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
+            case "open-title":
+                // Opens one room the operator named. Refuses while any room window is open (a Return would reach
+                // its input) and when the row shows an unread count. The title is matched in memory, never printed.
+                guard args.count == 2 else { throw ProbeFailure.message("USAGE open-title <exact title>") }
+                guard kakao.windows.count == 1, let list = kakao.listWindow else { throw ProbeFailure.message("ROOM_WINDOW_OPEN") }
+                _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
+                let chats = try KakaoVisibleReader().snapshot(sessionID: "probe").chats
+                let matches = chats.indices.filter { chats[$0].title == args[1] }
+                guard matches.count == 1, let index = matches.first else { throw ProbeFailure.message("TITLE_MATCHES_\(matches.count)") }
+                guard (chats[index].unreadCount ?? 0) == 0 else { throw ProbeFailure.message("HAS_UNREAD") }
+                var rowsFound: [[AXUIElement]] = []
+                func walk(_ e: AXUIElement, _ depth: Int) {
+                    guard depth < 6 else { return }
+                    let role = string(e, kAXRoleAttribute) ?? ""
+                    if role == kAXTableRole, let rows = copy(e, "AXVisibleRows") as? [AXUIElement], rows.count == chats.count { rowsFound.append(rows); return }
+                    guard [kAXWindowRole, kAXGroupRole, kAXScrollAreaRole].contains(role) else { return }
+                    children(e).forEach { walk($0, depth + 1) }
+                }
+                walk(list, 0)
+                guard rowsFound.count == 1 else { throw ProbeFailure.message("TABLE_AMBIGUOUS") }
+                let before = FocusState(kakao)
+                let selected = AXUIElementSetAttributeValue(rowsFound[0][index], kAXSelectedAttribute as CFString, kCFBooleanTrue)
+                pressReturn(to: kakao.app.processIdentifier)
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                report(before: before, after: FocusState(kakao), extra: ["axResult": selected.rawValue, "rowUnreadWasNil": chats[index].unreadCount == nil])
             case "reveal-self":
                 // Finds the self-chat row by its layout (a small badge image right after the profile button)
                 // among all loaded list rows, then scrolls it into view. No text is read or printed.
