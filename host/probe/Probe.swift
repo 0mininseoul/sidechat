@@ -184,6 +184,13 @@ func edgeMetrics(_ image: CGImage, scale: CGFloat, window: CGRect, element: CGRe
 struct Probe {
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
+        if args.first == "request-access" {
+            // Shows macOS's own permission prompts for the app running the probe; nothing is granted here.
+            let ax = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+            let screen = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+            out(["accessibilityTrusted": ax, "screenCaptureAllowed": screen])
+            return
+        }
         do {
             let kakao = try Kakao()
             switch args.first {
