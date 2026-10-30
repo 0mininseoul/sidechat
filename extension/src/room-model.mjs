@@ -9,7 +9,7 @@ const LIST_INTERVAL_IN_ROOM = 5000;
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
   draft: '', draftNotice: null, sending: null, attachments: [], attachError: null,
-  images: {}, previews: {}, dates: {}, loadingOlder: false, atStart: false, error: null, canSend: false,
+  images: {}, previews: {}, dates: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 // One room at a time, driven through a messenger adapter. Every async result is checked against the
@@ -50,7 +50,7 @@ export class RoomModel {
     if (this.#state.status !== 'idle') await this.close();
     const generation = ++this.#generation;
     this.#halted = false;
-    this.#state = { ...idle(), status: 'opening', chatId: chat.id, title: chat.title };
+    this.#state = { ...idle(), status: 'opening', chatId: chat.id, title: chat.title, loading: true };
     this.#emit();
     this.#listModel?.setListInterval(LIST_INTERVAL_IN_ROOM);
     try {
@@ -62,7 +62,7 @@ export class RoomModel {
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation) return;
       const unread = chat.unreadCount ?? 0;
-      this.#set({ messages: data.messages, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1 });
+      this.#set({ messages: data.messages, loading: false, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1 });
       this.#schedule(this.#interval);
     } catch (error) {
       if (generation === this.#generation) this.#fail(error);
@@ -123,9 +123,9 @@ export class RoomModel {
     if (HALT.has(code) || this.#state.status === 'opening') {
       this.#halted = true;
       this.#stop();
-      this.#set({ status: this.#state.status === 'opening' ? 'error' : this.#state.status, error: code, canSend: false });
+      this.#set({ status: this.#state.status === 'opening' ? 'error' : this.#state.status, error: code, canSend: false, loading: false });
     } else {
-      this.#set({ error: code });
+      this.#set({ error: code, loading: false });
     }
   }
 

@@ -236,3 +236,26 @@ test('date labels load once per divider and fall back to a plain line on failure
   assert.equal(room.state.dates['date-2'].status, 'fallback');
   assert.equal(names(adapter).filter(n => n === 'getDate').length, 2);
 });
+
+test('a room shows as loading from the click until its first read arrives', async () => {
+  const { adapter, room } = setup();
+  const read = deferred();
+  adapter.next.readRoom = [() => read.promise];
+  assert.equal(room.state.loading, false);
+  const opening = room.open(chatA);
+  assert.equal(room.state.loading, true, 'loading starts with the click');
+  await settle();
+  assert.equal(room.state.status, 'open');
+  assert.equal(room.state.loading, true, 'still loading while the first read runs');
+  read.resolve({ messages: [message('a')], atStart: false });
+  await opening;
+  assert.equal(room.state.loading, false);
+});
+
+test('a failed open stops the loading state', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.reject(new BridgeError('ROOM_CHANGED'))];
+  await room.open(chatA);
+  assert.equal(room.state.loading, false);
+  assert.equal(room.state.error, 'ROOM_CHANGED');
+});

@@ -38,7 +38,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .view-room { transform: translateX(100%); opacity: 0; }
 .panel.is-room .view-list { transform: translateX(-14%); opacity: 0; }
 .panel.is-room .view-room { transform: none; opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .view { transition: none; } .pulse { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .view { transition: none; } .pulse { animation: none !important; } .spinner { animation-duration: 2.4s; } }
 
 .p-header { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 10px 0 18px; }
 .p-header.room { padding-left: 8px; }
@@ -98,7 +98,11 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .room-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
 .room-title .name { font-size: 13.5px; font-weight: 600; }
 .members { font-size: 12.5px; color: var(--text-3); }
-.older { text-align: center; font-size: 12px; color: var(--text-3); padding: 8px 0 0; }
+.older { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); padding: 8px 0 0; }
+.loading { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 30vh; font-size: 13px; color: var(--text-2); }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--skeleton); border-top-color: var(--text-2); animation: spin .8s linear infinite; flex-shrink: 0; }
+.loading .spinner { width: 22px; height: 22px; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .thread { display: flex; flex-direction: column; gap: 12px; padding: 10px 18px 20px; }
 .day { align-self: center; font-size: 12px; color: var(--text-3); padding: 4px 0; }
 .system { align-self: center; max-width: 90%; font-size: 12px; color: var(--text-2); background: var(--hover); border-radius: 10px; padding: 4px 10px; text-align: center; }

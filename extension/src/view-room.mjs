@@ -128,6 +128,13 @@ const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인�
 
 export function renderThread(container, room, handlers) {
   const out = [];
+  if (room.loading && !room.messages.length) {
+    const box = element('div', 'loading');
+    box.setAttribute('role', 'status');
+    box.append(element('span', 'spinner'), element('span', null, '대화를 불러오고 있어요'));
+    container.replaceChildren(box);
+    return;
+  }
   let group = null;
   room.messages.forEach((message, index) => {
     if (index === room.firstUnreadIndex) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
@@ -149,14 +156,13 @@ export function renderThread(container, room, handlers) {
     }
     if (!group || group.sender !== message.sender) {
       const node = element('div', 'group');
-      const who = element('div', 'who', message.sender ?? '');
-      if (message.time) who.append(element('span', 't', message.time));
-      node.append(who);
+      node.append(element('div', 'who', message.sender ?? ''));
       out.push(node);
       group = { sender: message.sender, node };
     }
+    // Like KakaoTalk, the time sits beside each message that shows one there (the last of a minute).
     const item = element('div', 'item');
-    item.append(content(message, room, handlers), meta(message, false));
+    item.append(content(message, room, handlers), meta(message, true));
     group.node.append(item);
   });
   const sending = room.sending;

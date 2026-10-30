@@ -27,7 +27,7 @@ export function createMockAdapter({ delay = ms => new Promise(resolve => setTime
   const rooms = new Map();
   const older = [{ ...base, kind: 'date', mine: false, text: '어제' }, { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 6:02', text: '어제 이야기한 내용 정리해 둘게요.', unreadCount: 0 }];
   return {
-    async openRoom(chat) { rooms.set(`mock-${chat.id}`, { messages: convert(chat.id), olderLoaded: false }); return { roomToken: `mock-${chat.id}`, title: chat.title, members: chat.isSelf ? null : 3, draft: chat.id === 'mock-3' ? '이어서 쓰던 글' : '' }; },
+    async openRoom(chat) { await delay(600); rooms.set(`mock-${chat.id}`, { messages: convert(chat.id), olderLoaded: false }); return { roomToken: `mock-${chat.id}`, title: chat.title, members: chat.isSelf ? null : 3, draft: chat.id === 'mock-3' ? '이어서 쓰던 글' : '' }; },
     async readRoom(token, position) {
       const room = rooms.get(token);
       if (position === 'older') { await delay(500); const result = room.olderLoaded ? [] : [...older, ...room.messages.slice(0, 2)]; room.olderLoaded = true; return { messages: result, atStart: true }; }
