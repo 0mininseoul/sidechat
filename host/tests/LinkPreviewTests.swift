@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 // URLProtocol stand-in: serves canned pages, records every request it sees.
 final class StubProtocol: URLProtocol {
-    enum Reply { case page(String, String), redirect(String), image(Data), silent }
+    enum Reply { case page(String, String), redirect(String), image(Data), file(String, Data), silent }
     nonisolated(unsafe) static var replies: [String: Reply] = [:]
     nonisolated(unsafe) static var seen: [URLRequest] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -22,6 +22,7 @@ final class StubProtocol: URLProtocol {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: target)!), redirectResponse: response)
         case .page(let type, let body): finish(url, type, Data(body.utf8))
         case .image(let data): finish(url, "image/png", data)
+        case .file(let type, let data): finish(url, type, data)
         }
     }
     private func finish(_ url: URL, _ type: String, _ data: Data) {
@@ -63,6 +64,10 @@ enum LinkPreviewTests {
         ParserTests.check(graph.siteName == "예시", "og:site_name")
         let fallback = parseOpenGraph(Data(#"<title>대체 &amp; 제목</title><meta name="description" content="요약">"#.utf8), base: base)
         ParserTests.check(fallback.title == "대체 & 제목" && fallback.description == "요약", "title and description fallback")
+        let twitter = parseOpenGraph(Data(#"<meta name="twitter:image" content="/t.png"><meta property="og:image:secure_url" content="https://cdn.example/s.png">"#.utf8), base: base)
+        ParserTests.check(twitter.imageURL?.absoluteString == "https://cdn.example/s.png", "og:image:secure_url stands in for a missing og:image")
+        let onlyTwitter = parseOpenGraph(Data(#"<meta name="twitter:image" content="/t.png">"#.utf8), base: base)
+        ParserTests.check(onlyTwitter.imageURL?.absoluteString == "https://a.example/t.png", "twitter:image is the last fallback")
         let late = Data((String(repeating: " ", count: 1_100_000) + #"<meta property="og:title" content="늦음">"#).utf8)
         ParserTests.check(parseOpenGraph(late, base: base).title == nil, "reads only the first 1MB")
 
@@ -82,6 +87,17 @@ enum LinkPreviewTests {
         ParserTests.check(preview.graph.title == "합성 \"제목\"", "fetch returns the graph")
         ParserTests.check(preview.image != nil && preview.image!.jpeg.count <= 300_000 && preview.image!.width <= 600, "preview image shrunk to 300KB and 600px")
         ParserTests.check(StubProtocol.seen.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil }, "no cookie header is sent")
+        ParserTests.check(StubProtocol.seen.allSatisfy { ($0.value(forHTTPHeaderField: "User-Agent") ?? "").contains("Sidechat") }, "requests name Sidechat in a browser-compatible user agent")
+        let octetPage = URL(string: "https://a.example/posts/2")!
+        StubProtocol.replies[octetPage.absoluteString] = .page("text/html", #"<meta property="og:image" content="/img/raw">"#)
+        StubProtocol.replies["https://a.example/img/raw"] = .file("application/octet-stream", png)
+        let octet = try fetcher.preview(octetPage)
+        ParserTests.check(octet.image != nil, "an image served as octet-stream is still shown")
+        let htmlImagePage = URL(string: "https://a.example/posts/3")!
+        StubProtocol.replies[htmlImagePage.absoluteString] = .page("text/html", #"<meta property="og:image" content="/img/page">"#)
+        StubProtocol.replies["https://a.example/img/page"] = .file("text/html", Data("<html></html>".utf8))
+        let htmlImage = try fetcher.preview(htmlImagePage)
+        ParserTests.check(htmlImage.image == nil, "a page served in place of an image is ignored")
         let before = StubProtocol.seen.count
         _ = try fetcher.preview(base)
         ParserTests.check(StubProtocol.seen.count == before, "same URL is served from the cache")

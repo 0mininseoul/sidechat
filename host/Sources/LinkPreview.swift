@@ -109,7 +109,8 @@ func parseOpenGraph(_ html: Data, base: URL) -> OpenGraph {
     }
     let titlePattern = try! NSRegularExpression(pattern: "<title[^>]*>([\\s\\S]*?)</title>", options: [.caseInsensitive])
     let titleTag = titlePattern.firstMatch(in: text, range: range).map { (text as NSString).substring(with: $0.range(at: 1)) }
-    let image = properties["og:image"].flatMap { URL(string: decodeEntities($0), relativeTo: base)?.absoluteURL }
+    let imageKeys = ["og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src"]
+    let image = imageKeys.lazy.compactMap { properties[$0] }.first.flatMap { URL(string: decodeEntities($0), relativeTo: base)?.absoluteURL }
     return OpenGraph(title: clean(properties["og:title"] ?? titleTag, max: 500),
                      description: clean(properties["og:description"] ?? properties["description"], max: 2000),
                      imageURL: image.flatMap { linkDecision($0) == .reject ? nil : $0 },
@@ -158,15 +159,18 @@ final class LinkPreviewFetcher: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     private let resolve: (String) -> [[UInt8]]
     private let timeout: TimeInterval
+    private let imageTimeout: TimeInterval
     private let gate = DispatchSemaphore(value: 2)
     private let lock = NSLock()
     private var cache: [String: LinkPreview] = [:]
     private var transfers: [Int: Transfer] = [:]
     private var session: URLSession!
 
-    init(configuration: URLSessionConfiguration = ephemeralConfiguration(), resolve: @escaping (String) -> [[UInt8]] = resolveAddresses, timeout: TimeInterval = 5) {
+    // Page and image together stay under the extension's 8 s window for a preview.
+    init(configuration: URLSessionConfiguration = ephemeralConfiguration(), resolve: @escaping (String) -> [[UInt8]] = resolveAddresses, timeout: TimeInterval = 5, imageTimeout: TimeInterval = 2) {
         self.resolve = resolve
         self.timeout = timeout
+        self.imageTimeout = imageTimeout
         super.init()
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }
@@ -192,9 +196,11 @@ final class LinkPreviewFetcher: NSObject, URLSessionDataDelegate, @unchecked Sen
         guard (200..<300).contains(page.status) else { throw HostError.linkFailed }
         let graph = page.contentType.contains("html") ? parseOpenGraph(page.data, base: page.finalURL) : OpenGraph()
         var image: (jpeg: Data, width: Int, height: Int)?
+        // The image gets its own short window after the page, so a slow page still leaves time to fetch it. Some
+        // servers label images loosely (octet-stream), so anything but a page is decoded and kept if it decodes.
         if let imageURL = graph.imageURL, allowed(imageURL) == nil,
-           let picture = try? fetch(imageURL, limit: 5_242_880, truncateOK: false, deadline: deadline),
-           (200..<300).contains(picture.status), picture.contentType.hasPrefix("image/") {
+           let picture = try? fetch(imageURL, limit: 5_242_880, truncateOK: false, deadline: Date().addingTimeInterval(imageTimeout)),
+           (200..<300).contains(picture.status), !picture.contentType.contains("html"), !picture.contentType.hasPrefix("text/") {
             image = shrink(picture.data)
         }
         let result = LinkPreview(url: url, graph: graph, image: image)
@@ -216,6 +222,8 @@ final class LinkPreviewFetcher: NSObject, URLSessionDataDelegate, @unchecked Sen
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
         request.setValue("text/html,application/xhtml+xml,image/*;q=0.8", forHTTPHeaderField: "Accept")
+        // Many sites refuse or strip previews for unknown clients; the agent stays browser-compatible and names Sidechat.
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Sidechat/0.1 (link preview)", forHTTPHeaderField: "User-Agent")
         let task = session.dataTask(with: request)
         let transfer = Transfer(limit: limit, truncateOK: truncateOK, url: url)
         lock.withLock { transfers[task.taskIdentifier] = transfer }

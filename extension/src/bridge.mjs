@@ -16,6 +16,9 @@ export class NativeBridge {
   // is timed; the rest wait in order. A cancelled request keeps its place until the host answers it.
   #queue = [];
   #queueTimer = null;
+  // Link previews run beside the queue, two at a time like the host; the rest wait here untimed and unsent.
+  #linksWaiting = [];
+  #linksActive = new Set();
   #counter = 0;
   #messageListener;
   #disconnectListener;
@@ -38,7 +41,7 @@ export class NativeBridge {
       this.#port = port;
       this.#messageListener = message => {
         if (this.#port !== port) return;
-        if (message) this.#dequeue(message.id);
+        if (message) { this.#dequeue(message.id); this.#finishLink(message.id); }
         if (message && this.#cancelled.has(message.id)) return;
         const pending = message && this.#pending.get(message.id);
         if (!pending) { this.disconnect('INVALID_RESPONSE'); return; }
@@ -83,6 +86,26 @@ export class NativeBridge {
     this.#timeQueueHead();
   }
 
+  #post(request) {
+    try { this.#port.postMessage(request); }
+    catch { this.disconnect('CONNECT_FAILED'); }
+  }
+
+  #pumpLinks() {
+    while (this.#port && this.#linksActive.size < 2 && this.#linksWaiting.length) {
+      const id = this.#linksWaiting.shift();
+      const pending = this.#pending.get(id);
+      if (!pending) continue;
+      pending.timer = this.#setTimer(() => this.disconnect('TIMEOUT'), requestTimeout('getLinkPreview', this.#timeout));
+      this.#linksActive.add(id);
+      this.#post(pending.request);
+    }
+  }
+
+  #finishLink(id) {
+    if (this.#linksActive.delete(id)) this.#pumpLinks();
+  }
+
   #rejectPending(code, remember = false) {
     for (const [id, pending] of this.#pending) {
       if (pending.timer !== null) this.#clearTimer(pending.timer);
@@ -105,6 +128,8 @@ export class NativeBridge {
     if (this.#queueTimer !== null) this.#clearTimer(this.#queueTimer);
     this.#queueTimer = null;
     this.#queue = [];
+    this.#linksWaiting = [];
+    this.#linksActive.clear();
     if (!port) return;
     port.onMessage.removeListener?.(this.#messageListener);
     port.onDisconnect.removeListener?.(this.#disconnectListener);
@@ -122,12 +147,15 @@ export class NativeBridge {
     if (new TextEncoder().encode(JSON.stringify(request)).length > limit) return Promise.reject(new BridgeError('REQUEST_TOO_LARGE'));
     this.#counter++;
     return new Promise((resolve, reject) => {
-      const ms = requestTimeout(command, this.#timeout);
-      const timer = command === 'getLinkPreview' ? this.#setTimer(() => this.disconnect('TIMEOUT'), ms) : null;
-      this.#pending.set(request.id, { request, resolve, reject, timer });
-      if (timer === null) { this.#queue.push({ id: request.id, ms }); this.#timeQueueHead(); }
-      try { this.#port.postMessage(request); }
-      catch { this.disconnect('CONNECT_FAILED'); }
+      this.#pending.set(request.id, { request, resolve, reject, timer: null });
+      if (command === 'getLinkPreview') {
+        this.#linksWaiting.push(request.id);
+        this.#pumpLinks();
+        return;
+      }
+      this.#queue.push({ id: request.id, ms: requestTimeout(command, this.#timeout) });
+      this.#timeQueueHead();
+      this.#post(request);
     });
   }
 }

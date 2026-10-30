@@ -31,7 +31,7 @@
     "default_path": "sidepanel.html"
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5TDhXy1+q+gEbIzT9q9d1MItluzHIMSQKEKh1ZilfFM0Qw+JP24GDGNyhYHXww4cgZsB37WPyxjKZdwu7R9d6/J4cYvHAbABxLph0CuTcUtccIYDLYJvs1A6G/yLRb1xSagQy08+3qZkllclbGMJBeEzldrH7UpDkLpKUms1DH2N6LfBBu1yM/NCMEITCodqhCKyCR9gzjbTGq90jB3DjYQgHao1NyaQxYUxN6eUEk6H9dMYfGrJW4MHRMHqCinRWMNx/KH6ScYHt5h5fz0z9in4rvN6DNZ+XnE3H+K6Fc8RCMPww2YCauEY8zYnnYr2bPppvhszwQaTys2nsYNoqwIDAQAB",
   "commands": {

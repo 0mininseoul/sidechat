@@ -253,3 +253,30 @@ test('a queued request that the host never reaches still times out the port', as
   await second;
   assert.equal(port.closed, true);
 });
+
+test('the panel sends at most two link previews at a time, matching the host', async () => {
+  const port = portFixture();
+  const clock = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  bridge.connect();
+  const preview = n => ({ version: 1, id: `sidechat-${n}`, ok: true, data: { url: `https://a.example/${n}`, title: null, description: null, siteName: null, image: null } });
+  const replies = [1, 2, 3].map(n => bridge.request('getLinkPreview', { url: `https://a.example/${n}` }));
+  assert.deepEqual(port.sent.map(m => m.id), ['sidechat-1', 'sidechat-2'], 'the third waits in the panel');
+  assert.deepEqual(clock.live(), [8000, 8000], 'a waiting preview is not timed');
+  port.receive(preview(1));
+  await replies[0];
+  assert.deepEqual(port.sent.map(m => m.id), ['sidechat-1', 'sidechat-2', 'sidechat-3']);
+  assert.deepEqual(clock.live(), [8000, 8000]);
+  bridge.disconnect();
+  for (const reply of replies.slice(1)) await assert.rejects(reply, { code: 'DISCONNECTED' });
+});
+
+test('a waiting link preview is rejected on disconnect without being sent', async () => {
+  const port = portFixture();
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: () => 1, clearTimer: () => {} });
+  bridge.connect();
+  const replies = [1, 2, 3].map(n => bridge.request('getLinkPreview', { url: `https://a.example/${n}` }));
+  bridge.disconnect();
+  for (const reply of replies) await assert.rejects(reply, { code: 'DISCONNECTED' });
+  assert.equal(port.sent.length, 2);
+});
