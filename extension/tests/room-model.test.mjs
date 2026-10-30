@@ -1,0 +1,238 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RoomModel } from '../src/room-model.mjs';
+import { BridgeError } from '../src/protocol.mjs';
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const message = (text, extra = {}) => ({ kind: 'text', mine: false, sender: '합성', time: '오후 3:00', text, unreadCount: 0,
+  imageId: null, itemId: null, width: null, height: null, urls: [], ...extra });
+
+function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
+
+function fakeTimers() {
+  const timers = new Map(); let next = 0;
+  return { setTimer: (cb, delay) => { timers.set(++next, { cb, delay }); return next; }, clearTimer: id => timers.delete(id),
+    delays: () => [...timers.values()].map(t => t.delay), fire() { const due = [...timers.values()]; timers.clear(); due.forEach(t => t.cb()); } };
+}
+
+function fakeAdapter() {
+  const calls = [];
+  const queue = name => (...args) => { calls.push([name, ...args]); return adapter.next[name]?.shift()?.(...args) ?? Promise.resolve(adapter.defaults[name]?.(...args)); };
+  const adapter = {
+    calls, next: {},
+    defaults: {
+      openRoom: chat => ({ roomToken: `token-${chat.id}`, title: chat.title, members: 3, draft: '' }),
+      readRoom: () => ({ messages: [message('a'), message('b')], atStart: false }),
+      closeRoom: () => ({ closed: true }),
+      sendText: () => ({ status: 'sent', draft: null }),
+      stagePhoto: () => ({ stageId: `stage-${calls.length}` }),
+      sendPhotos: () => ({ status: 'sent' }),
+    },
+  };
+  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom']) adapter[name] = queue(name);
+  return adapter;
+}
+
+function setup() {
+  const adapter = fakeAdapter();
+  const timers = fakeTimers();
+  const intervals = [];
+  const listModel = { setListInterval: ms => intervals.push(ms) };
+  const room = new RoomModel({ adapter, listModel, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  return { adapter, timers, intervals, room };
+}
+const names = adapter => adapter.calls.map(call => call[0]);
+const chatA = { id: 'visible-s-0', title: '합성 A', unreadCount: 0 };
+const chatB = { id: 'visible-s-1', title: '합성 B', unreadCount: 0 };
+
+test('opening prefills the Kakao draft', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.resolve({ roomToken: 'token-a', title: '합성 A', members: 3, draft: '쓰던 글' })];
+  await room.open(chatA);
+  assert.equal(room.state.draft, '쓰던 글');
+  assert.equal(room.state.status, 'open');
+  assert.deepEqual(adapter.calls[0], ['openRoom', chatA]);
+  assert.deepEqual(room.state.messages.map(m => m.text), ['a', 'b']);
+});
+
+test('polls every 2 s and slows the list to 5 s while open', async () => {
+  const { adapter, timers, intervals, room } = setup();
+  await room.open(chatA);
+  assert.deepEqual(intervals, [5000]);
+  assert.deepEqual(timers.delays(), [2000]);
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), message('b'), message('c')], atStart: false })];
+  timers.fire();
+  await settle();
+  assert.deepEqual(room.state.messages.map(m => m.text), ['a', 'b', 'c']);
+  assert.deepEqual(timers.delays(), [2000]);
+});
+
+test('closing restores the list interval and writes the draft back', async () => {
+  const { adapter, timers, intervals, room } = setup();
+  await room.open(chatA);
+  room.setDraft('보내지 않은 글');
+  await room.close();
+  assert.deepEqual(adapter.calls.at(-1), ['closeRoom', 'token-visible-s-0', '보내지 않은 글']);
+  assert.deepEqual(intervals, [5000, 2000]);
+  assert.deepEqual(timers.delays(), []);
+  assert.equal(room.state.status, 'idle');
+});
+
+test('draftChanged refills and does not send', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('내 글');
+  adapter.next.sendText = [() => Promise.resolve({ status: 'draftChanged', draft: '카카오톡에서 바꾼 글' })];
+  await room.send();
+  assert.equal(room.state.draft, '카카오톡에서 바꾼 글');
+  assert.equal(room.state.draftNotice, 'KAKAO_DRAFT_CHANGED');
+  assert.equal(room.state.sending.status, 'draftChanged');
+});
+
+test('send locks until a result and never resends', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('안녕');
+  const reply = deferred();
+  adapter.next.sendText = [() => reply.promise];
+  const first = room.send();
+  const second = room.send();
+  assert.equal(room.state.sending.status, 'sending');
+  reply.resolve({ status: 'unconfirmed', draft: null });
+  await Promise.all([first, second]);
+  assert.equal(names(adapter).filter(n => n === 'sendText').length, 1);
+  assert.equal(room.state.sending.status, 'unconfirmed');
+  assert.equal(room.state.draft, '');
+  assert.deepEqual(adapter.calls.find(c => c[0] === 'sendText'), ['sendText', 'token-visible-s-0', '안녕', '']);
+});
+
+test('a send started in room A updates only room A after switching to room B', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('A에 보낼 글');
+  const reply = deferred();
+  adapter.next.sendText = [() => reply.promise];
+  const sending = room.send();
+  await room.open(chatB);
+  room.setDraft('B에서 쓰는 글');
+  reply.resolve({ status: 'draftChanged', draft: 'A의 바뀐 글' });
+  await sending;
+  assert.equal(room.state.title, '합성 B');
+  assert.equal(room.state.draft, 'B에서 쓰는 글');
+  assert.equal(room.state.sending, null);
+  assert.deepEqual(adapter.calls.find(c => c[0] === 'sendText').slice(0, 2), ['sendText', 'token-visible-s-0']);
+});
+
+test('ROOM_UNAVAILABLE stops polling and disables send', async () => {
+  const { adapter, timers, room } = setup();
+  await room.open(chatA);
+  adapter.next.readRoom = [() => Promise.reject(new BridgeError('ROOM_UNAVAILABLE'))];
+  timers.fire();
+  await settle();
+  assert.equal(room.state.error, 'ROOM_UNAVAILABLE');
+  assert.equal(room.state.canSend, false);
+  assert.deepEqual(timers.delays(), []);
+  room.setDraft('글');
+  await room.send();
+  assert.equal(names(adapter).includes('sendText'), false);
+});
+
+test('attach rejects non-images and files over 20MB with a reason', async () => {
+  const { room } = setup();
+  await room.open(chatA);
+  room.attach([new Blob(['x'], { type: 'application/pdf' })]);
+  assert.equal(room.state.attachError, 'type');
+  room.attach([{ type: 'image/png', size: 20 * 1024 * 1024 + 1, name: 'big.png' }]);
+  assert.equal(room.state.attachError, 'size');
+  room.attach(Array.from({ length: 11 }, (_, i) => ({ type: 'image/jpeg', size: 10, name: `${i}.jpg` })));
+  assert.equal(room.state.attachError, 'count');
+  assert.equal(room.state.attachments.length, 10);
+  room.removeAttachment(room.state.attachments[0].id);
+  assert.equal(room.state.attachments.length, 9);
+});
+
+test('photos are sent before text', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.attach([{ type: 'image/png', size: 10, name: 'a.png' }, { type: 'image/jpeg', size: 10, name: 'b.jpg' }, { type: 'text/plain', size: 1, name: 'c.txt' }]);
+  assert.equal(room.state.attachError, 'type');
+  room.setDraft('사진 설명');
+  await room.send();
+  assert.deepEqual(names(adapter).filter(n => ['stagePhoto', 'sendPhotos', 'sendText'].includes(n)), ['stagePhoto', 'stagePhoto', 'sendPhotos', 'sendText']);
+  assert.equal(room.state.attachments.length, 0);
+  assert.equal(room.state.attachError, null);
+  assert.equal(room.state.sending.status, 'sent');
+});
+
+test('loadOlder prepends via mergeThread and stops at the start', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('y'), message('z'), message('a')], atStart: true })];
+  await room.loadOlder();
+  assert.deepEqual(room.state.messages.map(m => m.text), ['y', 'z', 'a', 'b']);
+  assert.equal(room.state.atStart, true);
+  const before = adapter.calls.length;
+  await room.loadOlder();
+  assert.equal(adapter.calls.length, before);
+  assert.deepEqual(adapter.calls.filter(c => c[0] === 'readRoom').at(-1), ['readRoom', 'token-visible-s-0', 'older']);
+});
+
+test('first unread index comes from the unread count at open, top when larger', async () => {
+  const { adapter, room } = setup();
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), message('b'), message('c')], atStart: false })];
+  await room.open({ ...chatA, unreadCount: 2 });
+  assert.equal(room.state.firstUnreadIndex, 1);
+  await room.open({ ...chatB, unreadCount: 9 });
+  assert.equal(room.state.firstUnreadIndex, 0);
+  await room.open({ ...chatA, unreadCount: 0 });
+  assert.equal(room.state.firstUnreadIndex, -1);
+});
+
+test('opening another room closes the previous Sidechat-opened room', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('A 초안');
+  await room.open(chatB);
+  const closeIndex = names(adapter).indexOf('closeRoom');
+  const openB = names(adapter).lastIndexOf('openRoom');
+  assert.deepEqual(adapter.calls[closeIndex], ['closeRoom', 'token-visible-s-0', 'A 초안']);
+  assert.ok(closeIndex < openB);
+  assert.equal(room.state.draft, '');
+});
+
+test('images and link previews load once and fall back on failure', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.resolve({ mime: 'image/jpeg', base64: 'QUJD', width: 2, height: 2 })];
+  await room.ensureImage('img-1');
+  await room.ensureImage('img-1');
+  assert.equal(room.state.images['img-1'].url, 'data:image/jpeg;base64,QUJD');
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+  adapter.next.getLinkPreview = [() => Promise.reject(new BridgeError('LINK_SKIPPED'))];
+  await room.ensurePreview('https://a.example/x?token=1');
+  assert.equal(room.state.previews['https://a.example/x?token=1'].status, 'fallback');
+});
+
+test('a failed image is retried only when asked', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('CAPTURE_FAILED')), () => Promise.resolve({ mime: 'image/jpeg', base64: 'QUJD', width: 2, height: 2 })];
+  await room.ensureImage('img-2');
+  assert.equal(room.state.images['img-2'].status, 'error');
+  await room.ensureImage('img-2');
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+  await room.ensureImage('img-2', true);
+  assert.equal(room.state.images['img-2'].status, 'ready');
+});
+
+test('date labels load once per divider and fall back to a plain line on failure', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getDate = [() => Promise.resolve({ text: '2026년 10월 30일 목요일' }), () => Promise.reject(new BridgeError('CAPTURE_FAILED'))];
+  await room.ensureDate('date-1');
+  await room.ensureDate('date-1');
+  assert.equal(room.state.dates['date-1'].text, '2026년 10월 30일 목요일');
+  await room.ensureDate('date-2');
+  assert.equal(room.state.dates['date-2'].status, 'fallback');
+  assert.equal(names(adapter).filter(n => n === 'getDate').length, 2);
+});

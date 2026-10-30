@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeBridge } from '../src/bridge.mjs';
-import { RoomsideModel } from '../src/model.mjs';
+import { SidechatModel } from '../src/model.mjs';
 import { portFixture } from './helpers.mjs';
 
 // Every connection, timer and response is synthetic. No native host is opened.
@@ -19,11 +19,11 @@ async function populated(t) {
   let timerId = 0;
   let connections = 0;
   const bridge = new NativeBridge({
-    connectNative: host => { assert.equal(host, 'com.roomside.readonly'); connections++; return port; },
+    connectNative: host => { assert.equal(host, 'com.sidechat.host'); connections++; return port; },
     setTimer: callback => { timers.set(++timerId, callback); return timerId; },
     clearTimer: id => timers.delete(id),
   });
-  const model = new RoomsideModel({ bridge });
+  const model = new SidechatModel({ bridge });
   t.after(() => model.dispose());
   model.setSource('kakao-visible');
   const connecting = model.connect();

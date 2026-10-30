@@ -1,150 +1,222 @@
 import { NativeBridge } from './bridge.mjs';
-import { RoomsideModel } from './model.mjs';
-import { mockConversation } from './mock-data.mjs';
+import { SidechatModel } from './model.mjs';
+import { RoomModel } from './room-model.mjs';
+import { createKakaoAdapter } from './kakao-adapter.mjs';
+import { createMockAdapter } from './mock-room.mjs';
+import { shouldSend } from './compose.mjs';
+import { renderList } from './view-list.mjs';
+import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 
 const $ = id => document.getElementById(id);
+const chromeApi = globalThis.chrome;
 const bridge = new NativeBridge({
-  connectNative: name => globalThis.chrome.runtime.connectNative(name),
-  consumeLastError: () => { void globalThis.chrome?.runtime?.lastError; },
+  connectNative: name => chromeApi.runtime.connectNative(name),
+  consumeLastError: () => { void chromeApi?.runtime?.lastError; },
 });
-const model = new RoomsideModel({ bridge });
+const model = new SidechatModel({ bridge });
+const kakao = createKakaoAdapter(bridge);
+const mock = createMockAdapter();
+const activeAdapter = () => (model.state.source === 'mock' ? mock : kakao);
+const roomAdapter = Object.fromEntries(Object.keys(kakao).map(name => [name, (...args) => activeAdapter()[name](...args)]));
+const room = new RoomModel({ adapter: roomAdapter, listModel: model });
 
 const errors = {
   CONNECT_FAILED: '보조 프로그램에 연결할 수 없어요. 설치 상태를 확인한 뒤 다시 연결해 주세요.',
-  DISCONNECTED: '보조 프로그램 연결이 필요해요. 연결이 종료되면 표시된 데이터도 지워져요.',
+  DISCONNECTED: '보조 프로그램과의 연결이 끊겼어요. 다시 연결해 주세요.',
   TIMEOUT: '응답 시간이 초과되어 연결을 종료했어요. 다시 연결해 주세요.',
   INVALID_RESPONSE: '응답 형식을 확인할 수 없어 연결을 종료했어요.',
-  AX_NOT_TRUSTED: '접근성 권한이 아직 허용되지 않았어요. macOS 설정에서 직접 확인해 주세요.',
+  AX_NOT_TRUSTED: '손쉬운 사용 권한이 아직 허용되지 않았어요. macOS 설정에서 직접 허용해 주세요.',
   KAKAO_NOT_RUNNING: '실행 중인 카카오톡을 찾지 못했어요.',
-  KAKAO_AMBIGUOUS: '공식 앱을 하나로 확인할 수 없어 읽기를 중단했어요.',
-  WINDOW_UNAVAILABLE: '읽을 수 있는 공식 앱 창이 없어요.',
-  LIST_UNAVAILABLE: '현재 창에서 보이는 채팅 목록을 찾지 못했어요.',
-  STRUCTURE_UNEXPECTED: '현재 화면 구조를 확인할 수 없어 읽기를 중단했어요.',
-  AX_TIMEOUT: '공식 앱 화면을 읽는 시간이 초과됐어요.',
+  KAKAO_AMBIGUOUS: '카카오톡을 하나로 확인할 수 없어 멈췄어요.',
+  WINDOW_UNAVAILABLE: '카카오톡 채팅 목록 창이 보이지 않아요.',
+  LIST_UNAVAILABLE: '카카오톡 창에서 채팅 목록을 찾지 못했어요.',
+  STRUCTURE_UNEXPECTED: '카카오톡 화면 구조를 확인할 수 없어 멈췄어요.',
+  AX_TIMEOUT: '카카오톡 화면을 읽는 시간이 초과됐어요.',
   ORIGIN_DENIED: '이 확장의 연결이 허용되지 않았어요. 설치 정보를 확인해 주세요.',
-  REQUEST_LIMIT: '요청 한도에 도달했어요. 연결을 종료한 뒤 다시 연결해 주세요.',
-  RESPONSE_TOO_LARGE: '목록이 표시 가능한 크기를 초과했어요.',
+  REQUEST_LIMIT: '요청 한도에 도달했어요. 연결을 끊은 뒤 다시 연결해 주세요.',
+  RESPONSE_TOO_LARGE: '목록이 표시 가능한 크기를 넘었어요.',
+  ROOM_CHANGED: '목록이 바뀌었어요. 다시 눌러 주세요.',
+  ROOM_AMBIGUOUS: '같은 이름의 방이 여러 개라 열지 않았어요. 카카오톡에서 열어 주세요.',
+  ROOM_UNAVAILABLE: '카카오톡 방 창을 찾을 수 없어요. 목록에서 다시 열어 주세요.',
+  ROOM_TOKEN_INVALID: '방 연결이 끝났어요. 목록에서 다시 열어 주세요.',
+  CAPTURE_DENIED: '사진을 보려면 화면 기록 권한이 필요해요.',
+  FOCUS_GUARD: '카카오톡이 앞으로 나와서 동작을 멈췄어요.',
+  KAKAO_INPUT_FOCUSED: '카카오톡 입력창에 포커스가 있어 방을 열지 않았어요. 카카오톡 채팅 목록을 한 번 눌러 주세요.',
+  SEND_BUSY: '앞 메시지를 보내는 중이에요.',
+  PHOTO_INVALID: '보낼 수 없는 사진이에요.',
+  PHOTO_TOO_LARGE: '사진이 너무 커요. 한 장에 20MB까지 보낼 수 있어요.',
+  REQUEST_TOO_LARGE: '보낼 내용이 너무 커요.',
 };
 const fallbackError = '보조 프로그램의 응답을 처리하지 못했어요. 연결 상태를 확인해 주세요.';
+const attachErrors = { type: '사진만 보낼 수 있어요. (JPEG·PNG·HEIC·GIF·WebP)', size: '사진은 한 장에 20MB까지 보낼 수 있어요.', count: '한 번에 10장까지 보낼 수 있어요.' };
+const message = code => (code ? errors[code] || fallbackError : '');
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+let query = '';
+let unavailableChat = null;
+let lastFirstKey = null;
+
+const canOpenRooms = () => model.state.source === 'mock' || (model.state.connection === 'connected' && model.state.capabilities.includes('openRoom'));
+
+function showRoom(on) {
+  $('panel').classList.toggle('is-room', on);
+  $('view-list').inert = on;
+  $('view-room').inert = !on;
 }
 
-function titleOf(chat) { return chat.title.trim() ? chat.title : '이름 정보 없음'; }
-function previewOf(chat) { return chat.preview === null || !chat.preview.trim() ? '미리보기 정보 없음' : chat.preview; }
-function timeOf(chat) { return chat.time === null || !chat.time.trim() ? '시각 정보 없음' : chat.time; }
-
-function renderList(state) {
-  const focusedId = document.activeElement?.dataset?.chatId;
-  const fragment = document.createDocumentFragment();
-  let restoreFocus;
-  for (const chat of state.chats) {
-    const row = element('button', 'chat-row');
-    row.type = 'button';
-    row.dataset.chatId = chat.id;
-    row.setAttribute('aria-pressed', String(chat.id === state.selectedId));
-    row.setAttribute('aria-label', `${titleOf(chat)}. ${previewOf(chat)}. 안 읽은 수 ${chat.unreadCount === null ? '확인 불가' : chat.unreadCount}.`);
-    row.append(element('span', 'avatar', chat.isSelf ? '나' : titleOf(chat).slice(0, 1)));
-    const content = element('span', 'chat-row-main');
-    const top = element('span', 'row-top');
-    const title = element('span', 'chat-title', titleOf(chat));
-    if (chat.isSelf) title.append(element('span', 'self-label', '나'));
-    top.append(title, element('span', 'chat-time', timeOf(chat)));
-    const bottom = element('span', 'row-bottom');
-    bottom.append(element('span', 'chat-preview', previewOf(chat)));
-    if (chat.unreadCount === null) bottom.append(element('span', 'unread unknown', '확인 불가'));
-    else if (chat.unreadCount > 0) bottom.append(element('span', 'unread', chat.unreadCount > 99 ? '99+' : String(chat.unreadCount)));
-    content.append(top, bottom);
-    row.append(content);
-    row.addEventListener('click', () => model.select(chat.id));
-    fragment.append(row);
-    if (chat.id === focusedId) restoreFocus = row;
+function openChat(chat) {
+  showRoom(true);
+  if (!canOpenRooms()) {
+    unavailableChat = chat;
+    renderRoom(room.state);
+    return;
   }
-  $('chat-list').replaceChildren(fragment);
-  restoreFocus?.focus({ preventScroll: true });
-  $('empty-list').hidden = state.chats.length > 0;
-  $('empty-list').textContent = state.loading ? '목록을 가져오고 있어요.' : state.source === 'mock' ? '샘플 다시 보기를 눌러 가상 대화를 표시해 보세요.' : '연결 후 ‘보이는 목록 읽기’를 눌러 주세요.';
-  $('chat-count').textContent = String(state.chats.length);
+  unavailableChat = null;
+  void room.open(chat);
+  requestAnimationFrame(() => $('message').focus({ preventScroll: true }));
 }
 
-function renderConversation(state) {
-  const chat = state.chats.find(item => item.id === state.selectedId);
-  const sample = state.source === 'mock';
-  $('conversation-title').textContent = chat ? titleOf(chat) : sample ? '샘플 대화' : '목록 미리보기';
-  $('detail-avatar').textContent = chat ? (chat.isSelf ? '나' : titleOf(chat).slice(0, 1)) : '·';
-  $('source-badge').textContent = sample ? 'SAMPLE' : '실제 목록';
-  $('source-badge').classList.toggle('actual', !sample);
-  $('conversation-subtitle').textContent = sample ? '가상 대화 · 샘플 미리보기' : '목록에 이미 표시된 미리보기만';
-  const fragment = document.createDocumentFragment();
-  if (!chat) {
-    fragment.append(element('p', 'empty-detail', sample ? '대화를 선택하면 가상 메시지가 여기에 보여요.' : '목록을 읽은 뒤 항목을 선택해 주세요.\n공식 앱의 방을 열지 않아요.'));
-  } else if (sample) {
-    fragment.append(element('p', 'day-divider', '직접 만든 샘플 · 오늘'));
-    for (const message of mockConversation(chat.id)) {
-      const row = element('div', `message${message.mine ? ' mine' : ''}`);
-      if (!message.mine) row.append(element('span', 'message-avatar', '샘'));
-      const body = element('div', 'message-body');
-      if (!message.mine) body.append(element('p', 'message-sender', message.sender));
-      body.append(element('p', 'bubble', message.text), element('span', 'message-time', message.time));
-      row.append(body);
-      fragment.append(row);
-    }
-  } else {
-    const card = element('div', 'preview-card');
-    card.append(element('h3', null, '목록에서 읽은 미리보기'), element('p', null, previewOf(chat)));
-    const meta = element('div', 'preview-meta');
-    meta.append(element('span', null, timeOf(chat)), element('span', null, `안 읽은 수: ${chat.unreadCount === null ? '확인 불가' : chat.unreadCount}`));
-    card.append(meta);
-    fragment.append(card, element('p', 'detail-note', '이 선택은 Sidechat 안에서만 이루어져요.\n방을 열거나 전체 대화 본문을 가져오지 않아요.'));
-  }
-  $('conversation-content').replaceChildren(fragment);
+function openLink(url) {
+  if (chromeApi?.tabs?.create) chromeApi.tabs.create({ url });
+  else window.open(url, '_blank', 'noopener');
 }
 
-function render(state) {
-  const sample = state.source === 'mock';
+function renderListView(state) {
+  const visible = state.source !== 'mock';
   const connected = state.connection === 'connected';
-  $('mock-source').setAttribute('aria-pressed', String(sample));
-  $('visible-source').setAttribute('aria-pressed', String(!sample));
-  $('connection-dot').classList.toggle('connected', connected);
-  $('connection-status').textContent = state.connection === 'connecting' ? '보조 프로그램에 연결 중' : connected ? '보조 프로그램 연결됨 · 메모리에서만 처리' : sample ? '로컬 샘플 · 호스트 미연결' : '실제 목록 · 호스트 미연결';
-  $('connect').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결 해제' : '연결';
-  $('connect').disabled = state.connection === 'connecting';
-  $('refresh').textContent = state.loading ? '가져오는 중' : sample ? '샘플 다시 보기' : '보이는 목록 읽기';
-  $('refresh').disabled = state.loading || (!sample && !connected);
-  const origin = sample ? state.listOrigin === 'host' ? '보조 프로그램에서 받은 가상 데이터예요.' : '직접 만든 가상 대화예요.' : '현재 화면에 보이는 목록의 일부만 읽어요.';
-  $('list-caption').textContent = state.observedAt ? `${origin} 호스트 관찰 ${new Date(state.observedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : origin;
-  $('safe-error').hidden = !state.error;
-  $('safe-error').textContent = state.error ? errors[state.error] || fallbackError : '';
-  renderList(state);
-  renderConversation(state);
+  $('source-label').textContent = visible ? '보이는 목록' : '샘플 대화';
+  $('conn-dot').classList.toggle('off', !connected);
+  $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
+  $('live').hidden = !(visible && connected);
+  $('refresh').disabled = state.loading || (visible && !connected);
+  $('list-error').hidden = !state.error;
+  $('list-error').textContent = message(state.error);
+  $('list-caption').textContent = visible ? '카카오톡에 보이는 목록' : '직접 만든 예시';
+  const count = renderList($('rows'), state.chats, { query, onOpen: openChat });
+  $('chat-count').textContent = String(state.chats.length);
+  $('empty-list').hidden = count > 0;
+  $('empty-list').textContent = state.chats.length && query ? '찾는 채팅방이 없어요.'
+    : state.loading ? '목록을 가져오고 있어요.'
+    : !visible ? '샘플 대화를 다시 보려면 새로고침을 눌러 주세요.'
+    : connected ? '보이는 목록을 가져오고 있어요.' : '연결하면 카카오톡에 보이는 목록을\n실시간으로 보여줘요.';
 }
 
-$('mock-source').addEventListener('click', () => model.setSource('mock'));
-$('visible-source').addEventListener('click', () => model.setSource('kakao-visible'));
-$('connect').addEventListener('click', () => {
+function renderRoom(state) {
+  const body = $('thread-body');
+  const thread = $('thread');
+  $('room-dot').classList.toggle('off', model.state.connection !== 'connected' && model.state.source !== 'mock');
+  $('room-conn').textContent = model.state.source === 'mock' ? '샘플' : model.state.connection === 'connected' ? '연결됨' : '연결 안 됨';
+  if (unavailableChat) {
+    $('room-name').textContent = unavailableChat.title;
+    $('room-members').textContent = '';
+    const box = document.createElement('div');
+    box.className = 'unavailable';
+    const title = document.createElement('strong');
+    title.textContent = '방 열기는 보조 프로그램을 업데이트한 뒤 쓸 수 있어요.';
+    box.append(title, document.createTextNode(unavailableChat.preview ?? ''));
+    thread.replaceChildren(box);
+    $('room-error').hidden = true;
+    $('message').disabled = true;
+    $('send').disabled = true;
+    $('attach').disabled = true;
+    return;
+  }
+  $('room-name').textContent = state.title;
+  $('room-members').textContent = state.members ? String(state.members) : '';
+  $('room-error').hidden = !state.error;
+  $('room-error').textContent = message(state.error);
+  $('older').hidden = !state.loadingOlder;
+  const fromBottom = body.scrollHeight - body.scrollTop - body.clientHeight;
+  const atBottom = fromBottom < 24;
+  const firstKey = state.messages[0] ? JSON.stringify([state.messages[0].time, state.messages[0].text]) : null;
+  const prepended = lastFirstKey !== null && firstKey !== lastFirstKey;
+  const previousTop = body.scrollTop;
+  const previousCount = thread.childElementCount;
+  renderThread(thread, state, {
+    onImage: (id, retry) => void room.ensureImage(id, retry),
+    onPreview: url => void room.ensurePreview(url),
+    onDate: itemId => void room.ensureDate(itemId),
+    onShow: itemId => void room.showInKakao(itemId),
+    onOpenLink: openLink,
+  });
+  if (atBottom) body.scrollTop = body.scrollHeight;
+  else if (prepended) body.scrollTop = body.scrollHeight - body.clientHeight - fromBottom;
+  else body.scrollTop = previousTop;
+  $('new-messages').hidden = atBottom || thread.childElementCount <= previousCount;
+  lastFirstKey = firstKey;
+  const editing = document.activeElement === $('message');
+  if (!editing || $('message').value !== state.draft) {
+    if ($('message').value !== state.draft) { $('message').value = state.draft; resizeComposer(); }
+  }
+  $('message').disabled = !state.canSend;
+  $('attach').disabled = !state.canSend;
+  $('send').disabled = !state.canSend || state.sending?.status === 'sending' || (!state.draft.trim() && !state.attachments.length);
+  renderTray($('tray'), state.attachments, id => room.removeAttachment(id));
+  const notice = state.attachError ? attachErrors[state.attachError] : state.draftNotice ? '카카오톡에서 입력 내용이 바뀌어 다시 채웠어요.' : '';
+  $('notice').hidden = !notice;
+  $('notice').textContent = notice;
+}
+
+function resizeComposer() {
+  const box = $('message');
+  box.style.height = '20px';
+  box.style.height = `${Math.min(box.scrollHeight - 24, 120)}px`;
+}
+
+$('source').addEventListener('click', () => model.setSource(model.state.source === 'mock' ? 'kakao-visible' : 'mock'));
+$('conn').addEventListener('click', () => {
   if (model.state.connection === 'connected') model.disconnect();
   else void model.connect();
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
-$('composer').addEventListener('submit', event => event.preventDefault());
-$('composer').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
-void prepareSidePanelOpener(globalThis.chrome).then(open => {
+$('search').addEventListener('input', event => { query = event.target.value; renderListView(model.state); });
+$('back').addEventListener('click', () => {
+  showRoom(false);
+  unavailableChat = null;
+  lastFirstKey = null;
+  void room.close();
+});
+$('view-room').addEventListener('keydown', event => { if (event.key === 'Escape' && event.target !== $('message')) $('back').click(); });
+$('message').addEventListener('input', event => { room.setDraft(event.target.value); resizeComposer(); });
+$('message').addEventListener('keydown', event => {
+  if (!shouldSend(event)) return;
+  event.preventDefault();
+  void room.send();
+});
+$('send').addEventListener('click', () => { void room.send(); });
+$('attach').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', event => { room.attach([...event.target.files]); event.target.value = ''; });
+$('thread-body').addEventListener('scroll', () => {
+  const body = $('thread-body');
+  if (body.scrollTop < 40) void room.loadOlder();
+  if (body.scrollHeight - body.scrollTop - body.clientHeight < 24) $('new-messages').hidden = true;
+});
+$('new-messages').addEventListener('click', () => { $('thread-body').scrollTop = $('thread-body').scrollHeight; });
+
+let dragDepth = 0;
+const hasFiles = event => [...(event.dataTransfer?.types ?? [])].includes('Files');
+$('view-room').addEventListener('dragenter', event => { if (!hasFiles(event) || !room.state.canSend) return; dragDepth++; $('drop').hidden = false; });
+$('view-room').addEventListener('dragover', event => { if (hasFiles(event) && room.state.canSend) event.preventDefault(); });
+$('view-room').addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('drop').hidden = true; });
+$('view-room').addEventListener('drop', event => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  $('drop').hidden = true;
+  if (room.state.canSend) room.attach([...event.dataTransfer.files]);
+});
+
+void prepareSidePanelOpener(chromeApi).then(open => {
   if (!open) return;
   $('open-sidepanel').hidden = false;
-  $('open-sidepanel').addEventListener('click', () => {
-    const result = open();
-    void result.then(opened => {
-      if (opened) return;
-      $('safe-error').textContent = '사이드바를 열지 못했어요. 버튼을 다시 눌러 주세요.';
-      $('safe-error').hidden = false;
-    });
-  });
+  $('open-sidepanel').addEventListener('click', () => void open());
 });
-window.addEventListener('pagehide', () => model.dispose(), { once: true });
-model.subscribe(render);
-render(model.state);
+document.addEventListener('visibilitychange', () => {
+  const visible = document.visibilityState === 'visible';
+  model.setActive(visible);
+  room.setActive(visible);
+});
+window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
+model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
+room.subscribe(renderRoom);
+renderListView(model.state);

@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sidechat 사이드바 시안</title>
+<style>
+/* Design mockup only. Every room and message below is invented sample data. */
+:root{
+  color-scheme:light;
+  --wallpaper:radial-gradient(1200px 700px at 12% 8%,#b9d4ff 0%,transparent 60%),radial-gradient(900px 700px at 92% 18%,#ffd9bd 0%,transparent 58%),radial-gradient(1000px 800px at 70% 100%,#dccdff 0%,transparent 60%),#eef1f6;
+  --glass:rgba(234,234,237,.74);
+  --glass-filter:blur(44px) saturate(1.7);
+  --window-edge:rgba(0,0,0,.10);
+  --card:#ffffff;
+  --card-edge:rgba(0,0,0,.07);
+  --skeleton:#f0f0f2;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#a1a1a6;
+  --hover:rgba(0,0,0,.045);
+  --active:rgba(0,0,0,.075);
+  --composer:#ffffff;
+  --composer-edge:rgba(0,0,0,.07);
+  --composer-shadow:0 1px 2px rgba(0,0,0,.05),0 6px 18px rgba(0,0,0,.05);
+  --ring:rgba(0,0,0,.16);
+  --bubble:rgba(255,255,255,.78);
+  --accent:#2f7cf6;
+  --accent-ink:#ffffff;
+  --send:#1d1d1f;
+  --send-ink:#ffffff;
+  --send-off:rgba(0,0,0,.09);
+  --send-off-ink:#a1a1a6;
+  --ok:#30b45a;
+  --bar:rgba(246,246,248,.7);
+  /* The OS UI font, same as the browser's own interface */
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;
+  font-synthesis:none;
+  -webkit-font-smoothing:antialiased;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --wallpaper:radial-gradient(1200px 700px at 12% 8%,#1d3460 0%,transparent 60%),radial-gradient(900px 700px at 92% 18%,#4a2a3c 0%,transparent 58%),radial-gradient(1000px 800px at 70% 100%,#143d43 0%,transparent 60%),#0c0e13;
+    --glass:rgba(30,30,32,.76);--window-edge:rgba(255,255,255,.10);
+    --card:#1c1c1e;--card-edge:rgba(255,255,255,.06);--skeleton:#2a2a2d;
+    --text:#f5f5f7;--text-2:#a1a1a6;--text-3:#6e6e73;
+    --hover:rgba(255,255,255,.06);--active:rgba(255,255,255,.1);
+    --composer:#2c2c2e;--composer-edge:rgba(255,255,255,.08);--composer-shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.25);
+    --ring:rgba(255,255,255,.22);--bubble:rgba(255,255,255,.09);
+    --accent:#4c8dff;--send:#f5f5f7;--send-ink:#1d1d1f;--send-off:rgba(255,255,255,.1);--send-off-ink:#6e6e73;
+    --bar:rgba(28,28,30,.7);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --wallpaper:radial-gradient(1200px 700px at 12% 8%,#1d3460 0%,transparent 60%),radial-gradient(900px 700px at 92% 18%,#4a2a3c 0%,transparent 58%),radial-gradient(1000px 800px at 70% 100%,#143d43 0%,transparent 60%),#0c0e13;
+  --glass:rgba(30,30,32,.76);--window-edge:rgba(255,255,255,.10);
+  --card:#1c1c1e;--card-edge:rgba(255,255,255,.06);--skeleton:#2a2a2d;
+  --text:#f5f5f7;--text-2:#a1a1a6;--text-3:#6e6e73;
+  --hover:rgba(255,255,255,.06);--active:rgba(255,255,255,.1);
+  --composer:#2c2c2e;--composer-edge:rgba(255,255,255,.08);--composer-shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.25);
+  --ring:rgba(255,255,255,.22);--bubble:rgba(255,255,255,.09);
+  --accent:#4c8dff;--send:#f5f5f7;--send-ink:#1d1d1f;--send-off:rgba(255,255,255,.1);--send-off-ink:#6e6e73;
+  --bar:rgba(28,28,30,.7);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--wallpaper);background-attachment:fixed;color:var(--text);font-size:14px;display:flex;flex-direction:column}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+
+/* Review chrome (not part of the sidebar) */
+.review-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 16px;border-bottom:1px solid var(--window-edge);background:var(--bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);font-size:12px;color:var(--text-2);position:sticky;top:0;z-index:5}
+.review-bar strong{color:var(--text);font-weight:600;font-size:13px}
+.review-group{display:flex;align-items:center;gap:6px}
+.seg{display:inline-flex;padding:2px;border:1px solid var(--window-edge);border-radius:8px;background:var(--hover)}
+.seg button{border:0;background:none;padding:3px 9px;border-radius:6px;font-size:12px;color:var(--text-2)}
+.seg button[aria-pressed="true"]{background:var(--composer);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.review-note{flex-basis:100%;margin:0;font-size:11.5px;color:var(--text-2);line-height:1.5}
+
+/* Faux Aside window: glass frame, page as a floating card */
+.stage{flex:1;display:flex;justify-content:center;align-items:flex-start;padding:22px 16px 30px;min-height:0}
+.window{display:flex;width:100%;max-width:1240px;height:min(820px,calc(100dvh - 124px));min-height:560px;border-radius:13px;overflow:hidden;background:var(--glass);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);box-shadow:0 0 0 1px var(--window-edge),0 24px 70px rgba(0,0,0,.22)}
+.win-sidebar{width:196px;flex-shrink:0;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+.lights{display:flex;gap:8px;margin:2px 4px 14px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.tiles i{height:30px;border-radius:8px;background:var(--hover)}
+.side-sk{height:10px;border-radius:5px;background:var(--hover);margin:6px 6px}
+.page-card{flex:1;min-width:0;margin:8px 0;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--card-edge),0 1px 4px rgba(0,0,0,.06);display:flex;flex-direction:column;overflow:hidden}
+.page-toolbar{height:42px;display:flex;align-items:center;gap:12px;padding:0 14px;color:var(--text-3);font-size:13px}
+.page-toolbar svg{width:15px;height:15px}
+.page-toolbar .host{color:var(--text);font-weight:500}
+.page{flex:1;padding:28px 36px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.sk{height:12px;border-radius:6px;background:var(--skeleton)}
+.sk.h{height:22px;width:46%;margin-bottom:10px}
+.sk.img{height:170px;border-radius:12px;margin:10px 0}
+
+/* Sidebar: sits directly on the window glass */
+.panel{position:relative;flex-shrink:0;width:400px;overflow:hidden}
+.view{position:absolute;inset:0;display:flex;flex-direction:column;transition:transform .24s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
+.view-room{transform:translateX(100%);opacity:0}
+.panel.is-room .view-list{transform:translateX(-14%);opacity:0}
+.panel.is-room .view-room{transform:none;opacity:1}
+@media (prefers-reduced-motion:reduce){.view{transition:none}}
+
+.p-header{height:44px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:4px 10px 0 18px}
+.p-header.room{padding-left:8px}
+.p-title{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.p-title .caret{width:10px;height:10px}
+.icon-btn{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--text-2)}
+.icon-btn:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.icon-btn:disabled{opacity:.45}
+.icon-btn svg{width:16px;height:16px}
+
+.p-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.section-label{display:flex;align-items:baseline;gap:6px;padding:8px 18px 6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.section-label .num{color:var(--text-3);font-weight:400}
+.live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--text-3)}
+.live[hidden]{display:none}
+.pulse{width:6px;height:6px;border-radius:50%;background:var(--ok);animation:pulse 2s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%,100%{box-shadow:0 0 0 5px transparent}}
+.row.fresh{animation:fresh 1.8s ease-out}
+@keyframes fresh{from{background:color-mix(in srgb,var(--accent) 16%,transparent)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.pulse,.row.fresh{animation:none}}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rows{display:flex;flex-direction:column;padding:0 8px 8px}
+.row{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;text-align:left}
+.row:hover{background:var(--hover)}
+.row:active{background:var(--active)}
+.row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.row-top,.row-bottom{display:flex;align-items:center;gap:6px;min-width:0}
+.name{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.members{font-size:12.5px;color:var(--text-3);flex-shrink:0}
+.self-tag{font-size:10.5px;font-weight:600;color:var(--text-2);border:1px solid var(--ring);border-radius:5px;padding:0 4px;line-height:15px;flex-shrink:0}
+.time{margin-left:auto;padding-left:8px;font-size:12px;color:var(--text-3);white-space:nowrap;flex-shrink:0}
+.preview{flex:1;min-width:0;font-size:13px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:grid;place-items:center;flex-shrink:0;font-variant-numeric:tabular-nums}
+.badge-unknown{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-3);flex-shrink:0;margin:0 5px}
+.row.unread .name{font-weight:600}
+.empty{margin:64px 24px;text-align:center;color:var(--text-2);font-size:13px;line-height:1.7}
+.empty strong{display:block;color:var(--text);font-size:14px;font-weight:600;margin-bottom:4px}
+.empty-icon{width:40px;height:40px;margin:0 auto 14px;border-radius:12px;display:grid;place-items:center;background:var(--hover);color:var(--text-2)}
+.empty-icon svg{width:20px;height:20px}
+.pill-btn{margin-top:16px;height:30px;padding:0 14px;border:0;border-radius:15px;background:var(--send);color:var(--send-ink);font-size:13px;font-weight:600}
+
+/* Composer: Aside-style pill */
+.p-footer{flex-shrink:0;padding:8px 12px 0}
+.composer{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 7px 0 8px;border-radius:22px;background:var(--composer);box-shadow:0 0 0 1px var(--composer-edge),var(--composer-shadow)}
+.ring-btn{width:24px;height:24px;display:grid;place-items:center;border:1px solid var(--ring);border-radius:50%;background:none;color:var(--text-2);flex-shrink:0;padding:0}
+.ring-btn svg{width:12px;height:12px;stroke-width:1.8}
+.ring-btn:disabled{opacity:.6}
+.composer input,.composer textarea{flex:1;min-width:0;border:0;outline:0;background:none;font-size:14px;color:var(--text);padding:0;line-height:20px}
+.composer textarea{resize:none;height:20px;max-height:120px;padding:12px 0;box-sizing:content-box}
+.composer input::placeholder,.composer textarea::placeholder{color:var(--text-3)}
+.composer input::-webkit-search-cancel-button{display:none}
+.clear-btn{border:0;background:var(--hover);color:var(--text-2);font-size:11px;border-radius:6px;padding:2px 6px;margin-right:4px}
+.send{width:30px;height:30px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--send);color:var(--send-ink);flex-shrink:0}
+.send:disabled{background:var(--send-off);color:var(--send-off-ink)}
+.send svg{width:15px;height:15px;stroke-width:2}
+.controls{display:flex;align-items:center;gap:2px;padding:6px 10px 12px;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--text-2);font-size:12px;font-weight:500;white-space:nowrap}
+button.chip:hover{background:var(--hover);color:var(--text)}
+.chip svg{width:14px;height:14px}
+.chip .caret{width:10px;height:10px;opacity:.75}
+.chip .sub{color:var(--text-3);font-weight:400}
+.controls .grow{flex:1}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0}
+.dot.off{background:var(--text-3)}
+
+/* Room thread */
+.room-title{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.room-title .name{font-size:13.5px;font-weight:600}
+.thread{display:flex;flex-direction:column;gap:14px;padding:10px 18px 20px}
+.day{align-self:center;font-size:12px;color:var(--text-3);padding:4px 0}
+.group{display:flex;flex-direction:column;gap:4px;max-width:92%}
+.who{display:flex;align-items:baseline;gap:6px;font-size:13px;font-weight:600;line-height:20px}
+.who .t{font-size:11.5px;font-weight:400;color:var(--text-3)}
+.text{font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.sticker{width:96px;height:96px;border-radius:16px;background:var(--hover);display:grid;place-items:center;color:var(--text-3);font-size:12px;margin-top:4px}
+.mine{align-self:flex-end;max-width:82%;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.bubble{background:var(--bubble);border-radius:18px;padding:8px 14px;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 0 0 1px var(--composer-edge)}
+.mine .t{font-size:11.5px;color:var(--text-3);padding-right:4px}
+.unread-line{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:500;color:var(--accent)}
+.unread-line::before,.unread-line::after{content:"";flex:1;height:1px;background:currentColor;opacity:.35}
+
+@media (max-width:1100px){.win-sidebar{display:none}}
+@media (max-width:760px){.page-card{display:none}.window{max-width:none;width:auto}}
+</style>
+</head>
+<body>
+<div class="review-bar" role="toolbar" aria-label="시안 보기 설정">
+  <strong>Sidechat 사이드바 시안 v4</strong>
+  <div class="review-group">폭<div class="seg" data-control="width"><button type="button" data-value="320" aria-pressed="false">320</button><button type="button" data-value="400" aria-pressed="true">400</button><button type="button" data-value="480" aria-pressed="false">480</button></div></div>
+  <div class="review-group">테마<div class="seg" data-control="theme"><button type="button" data-value="system" aria-pressed="true">시스템</button><button type="button" data-value="light" aria-pressed="false">라이트</button><button type="button" data-value="dark" aria-pressed="false">다크</button></div></div>
+  <div class="review-group">화면<div class="seg" data-control="screen"><button type="button" data-value="list" aria-pressed="true">채팅 목록</button><button type="button" data-value="room" aria-pressed="false">채팅방</button><button type="button" data-value="offline" aria-pressed="false">미연결</button></div></div>
+  <div class="review-group">실시간 예시<div class="seg" data-control="live"><button type="button" data-value="on" aria-pressed="true">켬</button><button type="button" data-value="off" aria-pressed="false">끔</button></div></div>
+  <p class="review-note">모든 채팅방·메시지는 직접 만든 예시입니다. 실제 카카오톡과 연결되지 않으며, 보내기는 이 화면 안에서만 흉내 냅니다. 뒤 배경은 유리 효과를 보이기 위한 가상 바탕화면이고, 실시간 예시는 몇 초마다 가짜 새 메시지를 넣습니다.</p>
+</div>
+
+<div class="stage">
+  <div class="window">
+    <div class="win-sidebar" aria-hidden="true">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="tiles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="side-sk" style="width:40%"></div><div class="side-sk" style="width:70%"></div><div class="side-sk" style="width:62%"></div><div class="side-sk" style="width:55%"></div>
+      <div class="side-sk" style="width:34%;margin-top:18px"></div><div class="side-sk" style="width:76%"></div><div class="side-sk" style="width:68%"></div><div class="side-sk" style="width:72%"></div><div class="side-sk" style="width:58%"></div>
+    </div>
+    <div class="page-card" aria-hidden="true">
+      <div class="page-toolbar">
+        <svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg>
+        <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg>
+        <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5"/></svg>
+        <span><span class="host">example.com</span> &nbsp;|&nbsp; 예시 페이지</span>
+      </div>
+      <div class="page">
+        <div class="sk h"></div>
+        <div class="sk" style="width:92%"></div><div class="sk" style="width:86%"></div><div class="sk" style="width:64%"></div>
+        <div class="sk img"></div>
+        <div class="sk" style="width:90%"></div><div class="sk" style="width:78%"></div><div class="sk" style="width:83%"></div><div class="sk" style="width:40%"></div>
+      </div>
+    </div>
+
+    <aside class="panel" id="panel" aria-label="Sidechat">
+      <!-- Screen 1: chat list -->
+      <section class="view view-list" id="view-list" aria-label="채팅 목록">
+        <header class="p-header">
+          <div class="p-title">Sidechat</div>
+          <button class="icon-btn" type="button" aria-label="사이드바 닫기" title="사이드바 닫기"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+        </header>
+        <div class="p-body" id="list-body">
+          <div class="section-label">채팅 <span class="num" id="count"></span><span class="live" id="live" title="카카오톡 목록이 바뀌면 바로 반영돼요"><span class="pulse"></span>실시간</span></div>
+          <div class="rows" id="rows" role="group" aria-label="채팅방"></div>
+          <div class="sr-only" id="announce" aria-live="polite"></div>
+        </div>
+        <footer class="p-footer">
+          <label class="composer">
+            <span class="ring-btn" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 2.8 2.8"/></svg></span>
+            <input id="search" type="search" placeholder="채팅방 이름으로 찾기" aria-label="채팅방 이름으로 찾기" autocomplete="off">
+            <button class="clear-btn" id="clear" type="button" hidden>Esc</button>
+          </label>
+        </footer>
+        <div class="controls">
+          <button class="chip" id="source" type="button" title="표시할 데이터"><svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6h11"/></svg><span id="source-label">보이는 목록</span><svg class="caret" viewBox="0 0 10 10"><path d="m2.5 4 2.5 2.5L7.5 4"/></svg></button>
+          <span class="grow"></span>
+          <button class="chip" id="conn" type="button" title="연결 상태"><span class="dot" id="conn-dot"></span><span id="conn-label">카카오톡</span><span class="sub" id="conn-sub">연결됨</span><svg class="caret" viewBox="0 0 10 10"><path d="m2.5 4 2.5 2.5L7.5 4"/></svg></button>
+        </div>
+      </section>
+
+      <!-- Screen 2: chat room -->
+      <section class="view view-room" id="view-room" aria-label="채팅방" inert>
+        <header class="p-header room">
+          <button class="icon-btn" id="back" type="button" aria-label="채팅 목록으로" title="채팅 목록으로"><svg viewBox="0 0 20 20"><path d="m12 4.5-5.5 5.5 5.5 5.5"/></svg></button>
+          <div class="room-title"><span class="name" id="room-name"></span><span class="members" id="room-members"></span></div>
+          <button class="icon-btn" type="button" aria-label="사이드바 닫기" title="사이드바 닫기"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+        </header>
+        <div class="p-body" id="thread-body"><div class="thread" id="thread"></div></div>
+        <footer class="p-footer">
+          <div class="composer">
+            <button class="ring-btn" type="button" aria-label="사진·파일 첨부 (준비 중)" title="사진·파일 첨부 (준비 중)" disabled><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
+            <textarea id="message" rows="1" placeholder="메시지 보내기" aria-label="메시지 입력"></textarea>
+            <button class="send" id="send" type="button" aria-label="보내기" disabled><svg viewBox="0 0 16 16"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg></button>
+          </div>
+        </footer>
+        <div class="controls">
+          <span class="chip"><span class="sub">Enter 보내기 · Shift+Enter 줄바꿈</span></span>
+          <span class="grow"></span>
+          <span class="chip"><span class="dot"></span>카카오톡<span class="sub">연결됨</span></span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+// Invented sample rooms. Nothing here comes from a real KakaoTalk account.
+const rooms = [
+  { id: 'r1', name: '프로젝트 A팀', members: 3, time: '오후 3:12', unread: 3, preview: '내일 회의 자료는 오전 중에 공유드릴게요' },
+  { id: 'r2', name: '우리 가족', members: 4, time: '오후 2:40', unread: 12, preview: '그럼 저녁 7시에 집 앞 식당에서 만나요' },
+  { id: 'r3', name: '김하늘', time: '오후 1:05', unread: 0, preview: '사진 보내줘서 고마워! 정말 잘 나왔다' },
+  { id: 'r4', name: '나와의 채팅', self: true, time: '오전 11:20', unread: 0, preview: '장보기: 우유, 달걀, 사과, 식빵' },
+  { id: 'r5', name: '주말 등산 모임', members: 8, time: '오전 9:48', unread: 27, preview: '토요일 아침 7시에 역 2번 출구 앞에서 모여요' },
+  { id: 'r6', name: '디자인 스터디', members: 4, time: '어제', unread: 0, preview: '다음 주 주제는 타이포그래피예요' },
+  { id: 'r7', name: '이서준', time: '어제', unread: null, preview: '네, 확인했습니다. 감사합니다!' },
+  { id: 'r8', name: '동네 러닝 크루', members: 14, time: '10월 27일', unread: 0, preview: '오늘 5km 완료! 다들 수고 많으셨어요' },
+  { id: 'r9', name: '박지우', time: '10월 26일', unread: 0, preview: '이모티콘을 보냈습니다.' },
+  { id: 'r10', name: '독서 모임', members: 9, time: '10월 25일', unread: 1, preview: '이번 달 책은 투표로 정해요' },
+];
+
+// Fake arrivals for the real-time demo.
+const incoming = [
+  { id: 'r1', from: '정민수', text: '자료 초안은 공유 폴더에 먼저 올려뒀어요' },
+  { id: 'r5', from: '이도윤', text: '토요일 날씨 맑대요! 물 꼭 챙겨오세요' },
+  { id: 'r3', from: '김하늘', text: '이번 주말에 시간 돼?' },
+  { id: 'r2', from: '동생', text: '나 10분 정도 늦을 것 같아' },
+  { id: 'r10', from: '오세린', text: '저는 2번 책에 한 표 할게요' },
+  { id: 'r7', from: '이서준', text: '내일 오전에 잠깐 통화 가능하실까요?' },
+];
+
+const threads = {
+  r1: [
+    { day: '2026년 10월 29일 목요일' },
+    { from: '정민수', text: '오늘 데모 피드백 정리해봤어요.', t: '오후 2:58' },
+    { from: '정민수', text: '목록 화면은 좋고, 상세 화면 여백만 조금 줄이면 될 것 같아요.', t: '오후 2:58' },
+    { me: true, text: '좋아요. 여백은 오늘 안에 수정해 둘게요.', t: '오후 3:01' },
+    { from: '한지민', text: '저는 아이콘 크기 통일만 확인해 주시면 될 것 같아요 👍', t: '오후 3:05' },
+    { from: '정민수', text: '그리고 내일 회의는 10시로 확정입니다.', t: '오후 3:10' },
+    { from: '한지민', text: '넵!', t: '오후 3:11' },
+    { from: '정민수', text: '내일 회의 자료는 오전 중에 공유드릴게요', t: '오후 3:12' },
+  ],
+  r2: [
+    { day: '2026년 10월 29일 목요일' },
+    { from: '엄마', text: '오늘 다들 저녁 같이 먹을 수 있어?', t: '오후 1:30' },
+    { from: '아빠', text: '나는 7시 이후에 가능', t: '오후 1:42' },
+    { me: true, text: '저도 7시면 괜찮아요', t: '오후 1:45' },
+    { from: '동생', text: '나도!', t: '오후 2:02' },
+    { from: '엄마', text: '그럼 저녁 7시에 집 앞 식당에서 만나요', t: '오후 2:40' },
+  ],
+  r4: [
+    { day: '2026년 10월 29일 목요일' },
+    { me: true, text: '떠오른 아이디어는 여기에 짧게 남겨두기', t: '오전 9:02' },
+    { me: true, text: '장보기: 우유, 달걀, 사과, 식빵', t: '오전 11:20' },
+  ],
+  r9: [
+    { day: '2026년 10월 26일 일요일' },
+    { me: true, text: '오늘 하루 고생 많았어!', t: '오후 9:10' },
+    { from: '박지우', sticker: true, t: '오후 9:12' },
+  ],
+};
+
+function fallbackThread(room) {
+  return [
+    { day: '오늘' },
+    { from: room.members ? '진행자' : room.name, text: '안녕하세요! 지난번 이야기 이어서 할게요.', t: room.time },
+    { me: true, text: '네, 좋아요.', t: room.time },
+    { from: room.members ? '참여자' : room.name, text: room.preview, t: room.time },
+  ];
+}
+
+const $ = id => document.getElementById(id);
+const panel = $('panel');
+const state = { connected: true, source: 'visible', query: '', openId: null, firstUnread: -1 };
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderList(freshId) {
+  const body = $('rows');
+  const focusedId = document.activeElement?.closest?.('.row')?.dataset.roomId;
+  $('count').textContent = state.connected ? String(rooms.length) : '';
+  $('live').hidden = !state.connected;
+  if (!state.connected) {
+    const empty = el('div', 'empty');
+    const icon = el('div', 'empty-icon');
+    icon.innerHTML = '<svg viewBox="0 0 20 20"><path d="M7 7h6M7 10.5h4M4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H9l-4 3v-3h-.5A1.5 1.5 0 0 1 3 12.5v-7A1.5 1.5 0 0 1 4.5 4Z"/></svg>';
+    const button = el('button', 'pill-btn', '연결');
+    button.type = 'button';
+    button.addEventListener('click', () => setConnected(true));
+    empty.append(icon, el('strong', null, '카카오톡과 연결되지 않았어요'), document.createTextNode('보조 프로그램을 연결하면 카카오톡 창에 보이는 채팅 목록을 실시간으로 보여줘요.'), el('br'), button);
+    body.replaceChildren(empty);
+    return;
+  }
+  const list = rooms.filter(r => r.name.includes(state.query.trim()));
+  if (!list.length) { body.replaceChildren(el('p', 'empty', '찾는 채팅방이 없어요.')); return; }
+  body.replaceChildren(...list.map(room => {
+    const row = el('button', `row${room.unread ? ' unread' : ''}${room.id === freshId ? ' fresh' : ''}`);
+    row.type = 'button';
+    row.dataset.roomId = room.id;
+    const unreadText = room.unread === null ? '안 읽은 수 확인 불가' : room.unread ? `안 읽은 메시지 ${room.unread}개` : '';
+    row.setAttribute('aria-label', [room.name, room.members ? `${room.members}명` : '', room.preview, room.time, unreadText].filter(Boolean).join(', '));
+    const main = el('span', 'row-main');
+    const top = el('span', 'row-top');
+    top.append(el('span', 'name', room.name));
+    if (room.members) top.append(el('span', 'members', String(room.members)));
+    if (room.self) top.append(el('span', 'self-tag', '나'));
+    top.append(el('span', 'time', room.time));
+    const bottom = el('span', 'row-bottom');
+    bottom.append(el('span', 'preview', room.preview));
+    if (room.unread === null) { const u = el('span', 'badge-unknown'); u.title = '안 읽은 수 확인 불가'; bottom.append(u); }
+    else if (room.unread > 0) bottom.append(el('span', 'badge', room.unread > 999 ? '999+' : String(room.unread)));
+    main.append(top, bottom);
+    row.append(main);
+    row.addEventListener('click', () => openRoom(room.id));
+    return row;
+  }));
+  if (focusedId) body.querySelector(`[data-room-id="${focusedId}"]`)?.focus({ preventScroll: true });
+}
+
+function threadOf(room) { return threads[room.id] || (threads[room.id] = fallbackThread(room)); }
+function renderThread(room) {
+  const items = threadOf(room);
+  const firstUnread = state.firstUnread;
+  const out = [];
+  let group = null;
+  items.forEach((m, i) => {
+    if (i === firstUnread) { out.push(el('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
+    if (m.day) { out.push(el('div', 'day', m.day)); group = null; return; }
+    if (m.me) {
+      const mine = el('div', 'mine');
+      mine.append(el('div', 'bubble', m.text), el('span', 't', m.t));
+      out.push(mine); group = null; return;
+    }
+    if (!group || group.from !== m.from) {
+      const g = el('div', 'group');
+      const who = el('div', 'who', m.from);
+      who.append(el('span', 't', m.t));
+      g.append(who);
+      out.push(g); group = { from: m.from, node: g };
+    }
+    group.node.append(m.sticker ? el('div', 'sticker', '이모티콘') : el('div', 'text', m.text));
+  });
+  $('thread').replaceChildren(...out);
+}
+
+function openRoom(id) {
+  const room = rooms.find(r => r.id === id);
+  state.openId = id;
+  // Opening a room reads it, so KakaoTalk clears its unread count; keep the divider where reading started.
+  state.firstUnread = room.unread > 0 ? Math.max(1, threadOf(room).length - room.unread) : -1;
+  if (room.unread) { room.unread = 0; renderList(); }
+  $('room-name').textContent = room.name;
+  $('room-members').textContent = room.members ? String(room.members) : '';
+  renderThread(room);
+  panel.classList.add('is-room');
+  $('view-list').inert = true;
+  $('view-room').inert = false;
+  requestAnimationFrame(() => { $('thread-body').scrollTop = $('thread-body').scrollHeight; $('message').focus({ preventScroll: true }); });
+  syncSeg('screen', 'room');
+}
+function closeRoom() {
+  panel.classList.remove('is-room');
+  $('view-list').inert = false;
+  $('view-room').inert = true;
+  $('rows').querySelector(`[data-room-id="${state.openId}"]`)?.focus({ preventScroll: true });
+  syncSeg('screen', state.connected ? 'list' : 'offline');
+}
+function setConnected(on) {
+  state.connected = on;
+  $('conn-dot').classList.toggle('off', !on);
+  $('conn-sub').textContent = on ? '연결됨' : '연결 안 됨';
+  renderList();
+  syncSeg('screen', on ? 'list' : 'offline');
+}
+function syncSeg(control, value) {
+  document.querySelectorAll(`[data-control="${control}"] button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === value)));
+}
+function setQuery(value) {
+  $('search').value = value;
+  state.query = value;
+  $('clear').hidden = !value;
+  renderList();
+}
+
+function resizeComposer() {
+  const box = $('message');
+  box.style.height = '20px';
+  box.style.height = Math.min(box.scrollHeight - 24, 120) + 'px';
+  $('send').disabled = !box.value.trim();
+}
+function sendMessage() {
+  const text = $('message').value.trim();
+  const room = rooms.find(r => r.id === state.openId);
+  if (!text || !room) return;
+  clock += 1;
+  room.time = clockLabel(clock);
+  room.preview = text;
+  threadOf(room).push({ me: true, text, t: room.time });
+  rooms.splice(rooms.indexOf(room), 1);
+  rooms.unshift(room);
+  $('message').value = '';
+  resizeComposer();
+  renderList();
+  renderThread(room);
+  $('thread-body').scrollTo({ top: $('thread-body').scrollHeight, behavior: 'smooth' });
+}
+$('message').addEventListener('input', resizeComposer);
+$('message').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
+});
+$('send').addEventListener('click', sendMessage);
+$('back').addEventListener('click', closeRoom);
+$('view-room').addEventListener('keydown', e => { if (e.key === 'Escape') closeRoom(); });
+$('search').addEventListener('input', e => setQuery(e.target.value));
+$('search').addEventListener('keydown', e => { if (e.key === 'Escape') setQuery(''); });
+$('clear').addEventListener('click', () => { setQuery(''); $('search').focus(); });
+// Real-time demo: a fake message lands, its room jumps to the top.
+let clock = 15 * 60 + 12;
+let feedIndex = 0;
+let liveTimer = null;
+function clockLabel(mins) {
+  const h = Math.floor(mins / 60) % 24;
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(mins % 60).padStart(2, '0')}`;
+}
+function arrive() {
+  if (!state.connected) return;
+  const msg = incoming[feedIndex++ % incoming.length];
+  const room = rooms.find(r => r.id === msg.id);
+  const thread = threadOf(room);
+  const isOpen = state.openId === room.id && panel.classList.contains('is-room');
+  clock += 1 + (feedIndex % 3);
+  room.time = clockLabel(clock);
+  room.preview = msg.text;
+  if (room.unread !== null && !isOpen) room.unread += 1;
+  thread.push({ from: msg.from, text: msg.text, t: room.time });
+  rooms.splice(rooms.indexOf(room), 1);
+  rooms.unshift(room);
+  renderList(room.id);
+  $('announce').textContent = `${room.name}에 새 메시지`;
+  if (isOpen) {
+    renderThread(room);
+    $('thread-body').scrollTo({ top: $('thread-body').scrollHeight, behavior: 'smooth' });
+  }
+}
+function setLive(on) {
+  clearInterval(liveTimer);
+  liveTimer = on ? setInterval(arrive, 7000) : null;
+}
+$('source').addEventListener('click', () => {
+  state.source = state.source === 'visible' ? 'sample' : 'visible';
+  $('source-label').textContent = state.source === 'visible' ? '보이는 목록' : '샘플 대화';
+});
+$('conn').addEventListener('click', () => setConnected(!state.connected));
+
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const { control } = seg.dataset; const { value } = b.dataset;
+  if (control === 'width') { panel.style.width = value + 'px'; syncSeg(control, value); }
+  if (control === 'theme') { if (value === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value; syncSeg(control, value); }
+  if (control === 'live') { setLive(value === 'on'); syncSeg(control, value); }
+  if (control === 'screen') {
+    if (value === 'room') { if (!state.connected) setConnected(true); openRoom(state.openId || 'r1'); }
+    else { if (panel.classList.contains('is-room')) closeRoom(); setConnected(value !== 'offline'); }
+  }
+}));
+
+renderList();
+setLive(true);
+</script>
+</body>
+</html>

@@ -15,7 +15,7 @@ class InstallTests(unittest.TestCase):
     def test_registration_is_origin_scoped_and_does_not_overwrite_other_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            binary = folder / 'RoomsideHost'
+            binary = folder / 'SidechatHost'
             binary.write_bytes(b'example')
             binary.chmod(0o755)
             origin = 'chrome-extension://' + 'a' * 32 + '/'
@@ -41,14 +41,14 @@ class InstallTests(unittest.TestCase):
     def test_registration_rejects_symlink_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            binary = folder / 'RoomsideHost'
+            binary = folder / 'SidechatHost'
             binary.write_bytes(b'x')
             binary.chmod(0o755)
             dest = folder / 'hosts'
             dest.mkdir()
             other = folder / 'unrelated.json'
             other.write_text('original')
-            (dest / 'com.roomside.readonly.json').symlink_to(other)
+            (dest / 'com.sidechat.host.json').symlink_to(other)
             with self.assertRaises(ValueError):
                 self.module.register_host(binary, 'chrome-extension://' + 'a' * 32 + '/', dest)
             self.assertEqual(other.read_text(), 'original')

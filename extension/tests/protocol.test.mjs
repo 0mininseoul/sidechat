@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateParams, validateResponse, responseLimit, COMMANDS } from '../src/protocol.mjs';
+
+const ok = (command, data) => validateResponse({ version: 1, id: 'r-1', ok: true, data }, { id: 'r-1', command });
+const bad = (command, data) => assert.throws(() => ok(command, data), { code: 'INVALID_RESPONSE' }, command);
+const token = 'abcDEF0123456789';
+const image = { mime: 'image/jpeg', base64: '/9j/4AAQ', width: 2, height: 3 };
+const message = { kind: 'text', mine: false, sender: '합성', time: '오후 3:12', text: '합성 본문', unreadCount: 1,
+  imageId: null, itemId: null, width: null, height: null, urls: [], images: [] };
+
+const cases = {
+  openRoom: [{ roomToken: token, title: '합성 방', members: 3, draft: '' }, { roomToken: 'bad token!', title: '합성', members: 3, draft: '' }],
+  getRoomMessages: [{ messages: [message], atStart: false, observedAt: '2026-10-30T01:00:00Z' }, { messages: [{ ...message, kind: 'html' }], atStart: false, observedAt: '2026-10-30T01:00:00Z' }],
+  getRoomImage: [image, { ...image, mime: 'image/png' }],
+  showInKakao: [{ shown: true }, { shown: 'yes' }],
+  getRoomDate: [{ text: '2026년 10월 30일 목요일' }, { text: '' }],
+  getLinkPreview: [{ url: 'https://a.example/x', title: '제목', description: null, siteName: null, image }, { url: 'https://a.example/x', title: 7, description: null, siteName: null, image: null }],
+  sendMessage: [{ status: 'draftChanged', draft: '바뀐 글' }, { status: 'sent', draft: '남은 글' }],
+  stagePhoto: [{ stageId: 'stage-1' }, { stageId: '' }],
+  sendPhotos: [{ status: 'unconfirmed' }, { status: 'draftChanged' }],
+  closeRoom: [{ closed: true }, { closed: true, extra: 1 }],
+};
+
+test('every room command accepts its valid shape and rejects a wrong one', () => {
+  for (const [command, [valid, invalid]] of Object.entries(cases)) {
+    assert.equal(ok(command, valid).ok, true, command);
+    bad(command, invalid);
+  }
+});
+
+test('responses over the per-command limit are rejected', () => {
+  assert.equal(responseLimit('getVisibleChats'), 65536);
+  assert.equal(responseLimit('getRoomMessages'), 262144);
+  assert.equal(responseLimit('getRoomImage'), 921600);
+  assert.equal(responseLimit('getLinkPreview'), 460800);
+  bad('getRoomImage', { ...image, base64: 'A'.repeat(921600) });
+  bad('getRoomMessages', { messages: Array.from({ length: 30 }, () => ({ ...message, text: '가'.repeat(9000) })), atStart: false, observedAt: '2026-10-30T01:00:00Z' });
+});
+
+test('write commands require readOnly false and the three base commands', () => {
+  const hello = data => ok('hello', data);
+  assert.deepEqual(hello({ readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom'] }).data.readOnly, false);
+  assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom'] }), { code: 'INVALID_RESPONSE' });
+  assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats'] }), { code: 'INVALID_RESPONSE' });
+  assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'deleteMessage'] }), { code: 'INVALID_RESPONSE' });
+});
+
+test('params are required for room commands and forbidden for list commands', () => {
+  assert.equal(COMMANDS.length, 13);
+  assert.doesNotThrow(() => validateParams('hello', undefined));
+  assert.throws(() => validateParams('hello', {}), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateParams('openRoom', undefined), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성', extra: 1 }), { code: 'INVALID_REQUEST' });
+  assert.doesNotThrow(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성' }));
+  assert.throws(() => validateParams('getRoomMessages', { roomToken: token, position: 'top' }), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateParams('getLinkPreview', { url: 'file:///etc/hosts' }), { code: 'INVALID_REQUEST' });
+  assert.doesNotThrow(() => validateParams('sendMessage', { roomToken: token, text: '😀'.repeat(10000), draftAtOpen: '', requestId: 'send-1' }));
+  assert.throws(() => validateParams('sendMessage', { roomToken: token, text: '😀'.repeat(10001), draftAtOpen: '', requestId: 'send-1' }), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateParams('stagePhoto', { roomToken: token, format: 'bmp', base64: 'AAAA' }), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateParams('sendPhotos', { roomToken: token, stageIds: Array.from({ length: 11 }, (_, i) => `s-${i}`), requestId: 'p-1' }), { code: 'INVALID_REQUEST' });
+});
+
+test('a photo bundle carries each image with its place in the bundle', () => {
+  const bundle = { ...message, kind: 'photo', text: null, imageId: 'img-1', itemId: 'img-1', width: 255, height: 255,
+    images: [{ imageId: 'img-1', x: 0, y: 0, width: 127, height: 255 }, { imageId: 'img-2', x: 128, y: 0, width: 127, height: 127 }] };
+  const data = { messages: [bundle], atStart: false, observedAt: '2026-10-30T01:00:00Z' };
+  assert.equal(ok('getRoomMessages', data).ok, true);
+  bad('getRoomMessages', { ...data, messages: [{ ...bundle, images: [{ imageId: 'img-1', x: -1, y: 0, width: 1, height: 1 }] }] });
+  bad('getRoomMessages', { ...data, messages: [{ ...bundle, images: undefined }] });
+});

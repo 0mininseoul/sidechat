@@ -295,8 +295,24 @@ func boundedListResponse(id: String, snapshot: ChatSnapshot) -> [String: Any] {
     var chats = snapshot.chats
     while true {
         let candidate = successResponse(id: id, data: ChatSnapshot(source: snapshot.source, chats: chats, observedAt: snapshot.observedAt).json)
-        if let data = try? JSONSerialization.data(withJSONObject: candidate), data.count <= maximumFrameBytes { return candidate }
+        if let data = try? JSONSerialization.data(withJSONObject: candidate), data.count <= maximumListResponseBytes { return candidate }
         guard !chats.isEmpty else { return errorResponse(.responseLarge, id: id) }
         chats.removeLast()
     }
+}
+
+// Parses each visible row on its own so one unrecognized row does not hide the others. Ids keep the
+// row's visible position (the host maps an id back to its row when opening a room). Fails only when
+// no row is readable at all.
+func parseRowsSkippingUnknown(_ rows: [ChatNode], sessionID: String, mode: VisibleListMode) throws -> [Chat] {
+    var chats: [Chat] = []
+    for (index, row) in rows.enumerated() {
+        let parsed = mode == .semantic ? try? parseVisibleRows([row], sessionID: sessionID)
+                                       : try? parseStructuralVisibleRows([row], sessionID: sessionID)
+        guard let chat = parsed?.first else { continue }
+        chats.append(Chat(id: "visible-\(sessionID)-\(index)", title: chat.title, preview: chat.preview,
+                          time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf))
+    }
+    if !rows.isEmpty && chats.isEmpty { throw HostError.structure }
+    return chats
 }

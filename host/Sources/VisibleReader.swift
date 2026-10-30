@@ -37,17 +37,13 @@ final class KakaoVisibleReader {
             return item as! AXUIElement
         }
     }
-    func snapshot(sessionID: String) throws -> ChatSnapshot {
-        guard AXIsProcessTrusted() else { throw HostError.notTrusted }
-        let applications = NSRunningApplication.runningApplications(withBundleIdentifier: "com.kakao.KakaoTalkMac")
-        guard !applications.isEmpty else { throw HostError.notRunning }
-        guard applications.count == 1, let application = applications.first, !application.isTerminated else { throw HostError.appAmbiguous }
-        guard !application.isHidden else { throw HostError.window }
-        let app = AXUIElementCreateApplication(application.processIdentifier)
-        guard let window = try element(copy(app, kAXMainWindowAttribute)),
-              try string(window, kAXRoleAttribute) == kAXWindowRole,
-              (try copy(window, kAXMinimizedAttribute)) as? Bool == false,
-              ["KakaoTalk", "카카오톡"].contains(try string(window, kAXTitleAttribute)) else { throw HostError.window }
+    func snapshot(sessionID: String) throws -> ChatSnapshot { try snapshotWithRows(sessionID: sessionID).snapshot }
+
+    // Also returns the visible row elements, aligned with each chat id's row index, for openRoom.
+    func snapshotWithRows(sessionID: String) throws -> (snapshot: ChatSnapshot, rows: [AXUIElement]) {
+        let application = try KakaoApp.locate()
+        let app = KakaoApp.element(application)
+        let window = try KakaoApp.listWindow(app)
         var tables: [[Int]: AXUIElement] = [:]
         var visited = 0
         func inspect(_ node: AXUIElement, path: [Int]) throws -> VisibleListNode {
@@ -97,11 +93,9 @@ final class KakaoVisibleReader {
         }
         var rows: [ChatNode] = []
         for row in visible { var count = 0; rows.append(try rowNode(row, depth: 0, count: &count)) }
-        let chats = try selection.mode == .semantic
-            ? parseVisibleRows(rows, sessionID: sessionID)
-            : parseStructuralVisibleRows(rows, sessionID: sessionID)
+        let chats = try parseRowsSkippingUnknown(rows, sessionID: sessionID, mode: selection.mode)
         try budget()
-        return ChatSnapshot(source: "kakao-visible", chats: chats, observedAt: ISO8601DateFormatter().string(from: Date()))
+        return (ChatSnapshot(source: "kakao-visible", chats: chats, observedAt: ISO8601DateFormatter().string(from: Date())), visible)
     }
 }
 

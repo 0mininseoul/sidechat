@@ -1,0 +1,251 @@
+import { mergeThread } from './thread-merge.mjs';
+import { checkAttachment, MAX_ATTACHMENTS } from './compose.mjs';
+
+// Errors after which the room can no longer be read or written; anything else is shown and retried.
+const HALT = new Set(['ROOM_UNAVAILABLE', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'CONNECT_FAILED', 'TIMEOUT', 'INVALID_RESPONSE', 'FOCUS_GUARD']);
+const LIST_INTERVAL = 2000;
+const LIST_INTERVAL_IN_ROOM = 5000;
+
+const idle = () => ({
+  status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
+  draft: '', draftNotice: null, sending: null, attachments: [], attachError: null,
+  images: {}, previews: {}, dates: {}, loadingOlder: false, atStart: false, error: null, canSend: false,
+});
+
+// One room at a time, driven through a messenger adapter. Every async result is checked against the
+// generation it started in, so a reply from a room the user already left never touches the current one.
+export class RoomModel {
+  #adapter;
+  #listModel;
+  #setTimer;
+  #clearTimer;
+  #interval;
+  #state = idle();
+  #token = null;
+  #draftAtOpen = '';
+  #generation = 0;
+  #timer = null;
+  #active = true;
+  #halted = false;
+  #nextAttachment = 0;
+  #listeners = new Set();
+
+  constructor({ adapter, listModel, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), roomIntervalMs = 2000 }) {
+    this.#adapter = adapter;
+    this.#listModel = listModel;
+    this.#setTimer = (callback, delay) => setTimer(callback, delay);
+    this.#clearTimer = timer => clearTimer(timer);
+    this.#interval = roomIntervalMs;
+  }
+
+  get state() {
+    const s = this.#state;
+    return { ...s, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, sending: s.sending && { ...s.sending } };
+  }
+  subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
+  #emit() { for (const listener of this.#listeners) listener(this.state); }
+  #set(patch) { Object.assign(this.#state, patch); this.#emit(); }
+
+  async open(chat) {
+    if (this.#state.status !== 'idle') await this.close();
+    const generation = ++this.#generation;
+    this.#halted = false;
+    this.#state = { ...idle(), status: 'opening', chatId: chat.id, title: chat.title };
+    this.#emit();
+    this.#listModel?.setListInterval(LIST_INTERVAL_IN_ROOM);
+    try {
+      const room = await this.#adapter.openRoom(chat);
+      if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
+      this.#token = room.roomToken;
+      this.#draftAtOpen = room.draft;
+      this.#set({ status: 'open', title: room.title, members: room.members, draft: room.draft, canSend: true });
+      const data = await this.#adapter.readRoom(this.#token, 'bottom');
+      if (generation !== this.#generation) return;
+      const unread = chat.unreadCount ?? 0;
+      this.#set({ messages: data.messages, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1 });
+      this.#schedule(this.#interval);
+    } catch (error) {
+      if (generation === this.#generation) this.#fail(error);
+    }
+  }
+
+  async close() {
+    const token = this.#token;
+    const draft = this.#state.draft;
+    const wasOpen = this.#state.status !== 'idle';
+    this.#generation++;
+    this.#stop();
+    this.#token = null;
+    this.#state = idle();
+    this.#emit();
+    if (wasOpen) this.#listModel?.setListInterval(LIST_INTERVAL);
+    if (token) { try { await this.#adapter.closeRoom(token, draft); } catch { /* The window may already be gone. */ } }
+  }
+
+  setActive(active) {
+    this.#active = Boolean(active);
+    if (this.#active) this.#schedule(0);
+    else this.#stop();
+  }
+
+  #schedule(delay) {
+    this.#stop();
+    if (!this.#active || !this.#token || this.#halted) return;
+    const generation = this.#generation;
+    this.#timer = this.#setTimer(() => {
+      this.#timer = null;
+      if (generation === this.#generation) void this.#poll(generation);
+    }, delay);
+  }
+
+  #stop() {
+    if (this.#timer === null) return;
+    this.#clearTimer(this.#timer);
+    this.#timer = null;
+  }
+
+  async #poll(generation) {
+    try {
+      const data = await this.#adapter.readRoom(this.#token, 'bottom');
+      if (generation !== this.#generation) return;
+      const merged = mergeThread(this.#state.messages, data.messages, 'bottom');
+      const unread = this.#state.firstUnreadIndex;
+      this.#set({ messages: merged.messages, error: null, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended });
+    } catch (error) {
+      if (generation !== this.#generation) return;
+      this.#fail(error);
+    }
+    if (generation === this.#generation) this.#schedule(this.#interval);
+  }
+
+  #fail(error) {
+    const code = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+    if (HALT.has(code) || this.#state.status === 'opening') {
+      this.#halted = true;
+      this.#stop();
+      this.#set({ status: this.#state.status === 'opening' ? 'error' : this.#state.status, error: code, canSend: false });
+    } else {
+      this.#set({ error: code });
+    }
+  }
+
+  async loadOlder() {
+    if (!this.#token || this.#halted || this.#state.loadingOlder || this.#state.atStart) return;
+    const generation = this.#generation;
+    this.#set({ loadingOlder: true });
+    try {
+      const data = await this.#adapter.readRoom(this.#token, 'older');
+      if (generation !== this.#generation) return;
+      const merged = mergeThread(this.#state.messages, data.messages, 'older');
+      const unread = this.#state.firstUnreadIndex;
+      this.#set({ messages: merged.messages, atStart: data.atStart, loadingOlder: false, firstUnreadIndex: unread < 0 ? -1 : unread + merged.prepended });
+    } catch (error) {
+      if (generation !== this.#generation) return;
+      this.#set({ loadingOlder: false });
+      this.#fail(error);
+    }
+  }
+
+  setDraft(text) { this.#set({ draft: text, draftNotice: null }); }
+
+  attach(files) {
+    const attachments = [...this.#state.attachments];
+    let attachError = null;
+    for (const file of files) {
+      const check = checkAttachment(file);
+      if (!check.ok) { attachError = check.reason; continue; }
+      if (attachments.length >= MAX_ATTACHMENTS) { attachError = 'count'; continue; }
+      attachments.push({ id: `attachment-${++this.#nextAttachment}`, file, name: file.name ?? '', size: file.size, type: file.type });
+    }
+    this.#set({ attachments, attachError });
+  }
+
+  removeAttachment(id) { this.#set({ attachments: this.#state.attachments.filter(item => item.id !== id), attachError: null }); }
+
+  // Photos go first, then text; each send runs once. An unconfirmed result is shown, never retried.
+  async send() {
+    if (!this.#token || !this.#state.canSend || this.#state.sending?.status === 'sending') return;
+    const text = this.#state.draft;
+    const hasText = text.trim().length > 0;
+    const photos = [...this.#state.attachments];
+    if (!hasText && !photos.length) return;
+    const generation = this.#generation;
+    const token = this.#token;
+    this.#set({ sending: { status: 'sending', text: hasText ? text : '', photoCount: photos.length }, draftNotice: null, attachError: null });
+    let status = 'sent';
+    try {
+      if (photos.length) {
+        const stageIds = [];
+        for (const photo of photos) stageIds.push((await this.#adapter.stagePhoto(token, photo.file)).stageId);
+        const result = await this.#adapter.sendPhotos(token, stageIds);
+        if (generation !== this.#generation) return;
+        this.#set({ attachments: [] });
+        if (result.status !== 'sent') status = 'unconfirmed';
+      }
+      if (hasText) {
+        const result = await this.#adapter.sendText(token, text, this.#draftAtOpen);
+        if (generation !== this.#generation) return;
+        if (result.status === 'draftChanged') {
+          this.#draftAtOpen = result.draft;
+          this.#set({ draft: result.draft, draftNotice: 'KAKAO_DRAFT_CHANGED', sending: { ...this.#state.sending, status: 'draftChanged' } });
+          return;
+        }
+        this.#draftAtOpen = '';
+        this.#set({ draft: '' });
+        if (result.status !== 'sent') status = 'unconfirmed';
+      }
+      this.#set({ sending: { ...this.#state.sending, status } });
+    } catch (error) {
+      if (generation !== this.#generation) return;
+      this.#set({ sending: { ...this.#state.sending, status: 'failed', error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' } });
+    }
+  }
+
+  async showInKakao(itemId) {
+    if (!this.#token) return;
+    try { await this.#adapter.showInKakao(this.#token, itemId); }
+    catch (error) { this.#set({ error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' }); }
+  }
+
+  async ensureImage(imageId, retry = false) {
+    const existing = this.#state.images[imageId];
+    if (!this.#token || (existing && !(retry && existing.status === 'error'))) return;
+    const generation = this.#generation;
+    this.#set({ images: { ...this.#state.images, [imageId]: { status: 'loading' } } });
+    let entry;
+    try {
+      const image = await this.#adapter.getImage(this.#token, imageId);
+      entry = { status: 'ready', url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height };
+    } catch (error) {
+      entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
+    }
+    if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+  }
+
+  // Date dividers carry no readable text; their label is read from a capture once per divider.
+  async ensureDate(itemId) {
+    if (!this.#token || this.#state.dates[itemId]) return;
+    const generation = this.#generation;
+    this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
+    let entry;
+    try { entry = { status: 'ready', text: (await this.#adapter.getDate(this.#token, itemId)).text }; }
+    catch { entry = { status: 'fallback' }; }
+    if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
+  }
+
+  async ensurePreview(url) {
+    if (this.#state.previews[url]) return;
+    const generation = this.#generation;
+    this.#set({ previews: { ...this.#state.previews, [url]: { status: 'loading' } } });
+    let entry;
+    try {
+      const preview = await this.#adapter.getLinkPreview(url);
+      entry = { status: 'ready', ...preview, image: preview.image && `data:${preview.image.mime};base64,${preview.image.base64}` };
+    } catch {
+      entry = { status: 'fallback' };
+    }
+    if (generation === this.#generation) this.#set({ previews: { ...this.#state.previews, [url]: entry } });
+  }
+
+  dispose() { void this.close(); this.#listeners.clear(); }
+}

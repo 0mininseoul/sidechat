@@ -208,6 +208,21 @@ import Darwin
         check(encoded.count <= 65536, "aggregate wire cap")
         let responseData = response["data"] as! [String: Any]
         check((responseData["chats"] as! [[String: Any]]).count < 50, "aggregate rows reduced")
+        var burst = RequestBudget()
+        check((0..<180).allSatisfy { burst.allow(at: TimeInterval($0) * 0.1) }, "180 requests allowed within a minute")
+        check(!burst.allow(at: 18.5), "181st request within a minute rejected")
+        check(burst.allow(at: 60.05), "budget frees up once the oldest request is a minute old")
+        var polling = RequestBudget()
+        check((0..<1800).allSatisfy { polling.allow(at: TimeInterval($0) * 2) }, "two-second polling runs for an hour")
+        try RedactTests.run()
+        try ImageCropTests.run()
+        try LinkPreviewTests.run()
+        try RoomTests.run()
+        try RoomJSONTests.run()
+        try ListToleranceTests.run()
+        try CaptureTests.run()
+        try DateOCRTests.run()
+        try SenderTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }

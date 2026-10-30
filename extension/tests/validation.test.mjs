@@ -40,7 +40,7 @@ for (const [name, mutate] of [
 }
 
 test('rejects unknown commands even when the response looks successful', () => {
-  assert.throws(() => validateResponse(makeList(), { id: 'request-1', command: 'sendMessage' }), { code: 'UNSUPPORTED_COMMAND' });
+  assert.throws(() => validateResponse(makeList(), { id: 'request-1', command: 'deleteMessage' }), { code: 'UNSUPPORTED_COMMAND' });
 });
 
 test('rejects real-looking IDs in mock data', () => {

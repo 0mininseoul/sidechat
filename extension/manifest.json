@@ -11,17 +11,17 @@
   "action": {
     "default_title": "Sidechat 열기/닫기 (⌘K)",
     "default_icon": {
-      "16": "icons/roomside-16.png",
-      "32": "icons/roomside-32.png",
-      "48": "icons/roomside-48.png",
-      "128": "icons/roomside-128.png"
+      "16": "icons/sidechat-16.png",
+      "32": "icons/sidechat-32.png",
+      "48": "icons/sidechat-48.png",
+      "128": "icons/sidechat-128.png"
     }
   },
   "icons": {
-    "16": "icons/roomside-16.png",
-    "32": "icons/roomside-32.png",
-    "48": "icons/roomside-48.png",
-    "128": "icons/roomside-128.png"
+    "16": "icons/sidechat-16.png",
+    "32": "icons/sidechat-32.png",
+    "48": "icons/sidechat-48.png",
+    "128": "icons/sidechat-128.png"
   },
   "background": {
     "service_worker": "src/background.mjs",

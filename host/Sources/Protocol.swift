@@ -1,8 +1,33 @@
 import Foundation
 import Darwin
 
-let maximumFrameBytes = 65_536
-let maximumRequests = 64
+let maximumFrameBytes = 29_360_128
+let maximumSmallRequestBytes = 65_536
+let maximumResponseBytes = 1_048_576
+let maximumListResponseBytes = 65_536
+let maximumRequests = 180
+let largeFrameSeconds: UInt64 = 10
+
+let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
+let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
+                    "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
+let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
+// Commands this build answers; hello advertises exactly these.
+let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
+let requestWindowSeconds: TimeInterval = 60
+
+// Caps the request rate instead of the session total, so an open panel can keep
+// re-reading the visible list while a runaway caller is still stopped.
+struct RequestBudget {
+    private var recent: [TimeInterval] = []
+
+    mutating func allow(at now: TimeInterval) -> Bool {
+        recent.removeAll { now - $0 >= requestWindowSeconds }
+        guard recent.count < maximumRequests else { return false }
+        recent.append(now)
+        return true
+    }
+}
 
 struct HostError: Error {
     let code: String
@@ -15,7 +40,23 @@ struct HostError: Error {
     static let request = HostError(code: "REQUEST_INVALID", message: "Request fields are invalid.")
     static let version = HostError(code: "VERSION_UNSUPPORTED", message: "Protocol version is unsupported.")
     static let command = HostError(code: "COMMAND_UNSUPPORTED", message: "Command is unsupported.")
-    static let limit = HostError(code: "REQUEST_LIMIT", message: "Native session request limit reached.")
+    static let limit = HostError(code: "REQUEST_LIMIT", message: "Native session request rate limit reached.")
+    static let requestLarge = HostError(code: "REQUEST_TOO_LARGE", message: "Request exceeds the size limit for its command.")
+    static let roomChanged = HostError(code: "ROOM_CHANGED", message: "The chat list changed before the room could be opened.")
+    static let roomAmbiguous = HostError(code: "ROOM_AMBIGUOUS", message: "More than one room matches; nothing was opened.")
+    static let roomUnavailable = HostError(code: "ROOM_UNAVAILABLE", message: "The room window is no longer available.")
+    static let roomToken = HostError(code: "ROOM_TOKEN_INVALID", message: "Unknown room token.")
+    static let captureDenied = HostError(code: "CAPTURE_DENIED", message: "Screen recording permission has not been granted.")
+    static let captureFailed = HostError(code: "CAPTURE_FAILED", message: "The room window could not be captured.")
+    static let imageUnavailable = HostError(code: "IMAGE_UNAVAILABLE", message: "The image is not available in this room.")
+    static let linkBlocked = HostError(code: "LINK_BLOCKED", message: "The link address is not allowed.")
+    static let linkSkipped = HostError(code: "LINK_SKIPPED", message: "The link looks single-use and was not fetched.")
+    static let linkFailed = HostError(code: "LINK_FAILED", message: "The link preview could not be fetched.")
+    static let photoInvalid = HostError(code: "PHOTO_INVALID", message: "The photo is not supported.")
+    static let photoTooLarge = HostError(code: "PHOTO_TOO_LARGE", message: "The photo is too large.")
+    static let sendBusy = HostError(code: "SEND_BUSY", message: "Another send is still in progress.")
+    static let focusGuard = HostError(code: "FOCUS_GUARD", message: "KakaoTalk took focus; the action was stopped.")
+    static let inputFocused = HostError(code: "KAKAO_INPUT_FOCUSED", message: "KakaoTalk focus is on a text input; the room was not opened.")
     static let responseLarge = HostError(code: "RESPONSE_TOO_LARGE", message: "Response exceeds the size limit.")
     static let notTrusted = HostError(code: "AX_NOT_TRUSTED", message: "Accessibility access has not been granted.")
     static let notRunning = HostError(code: "KAKAO_NOT_RUNNING", message: "KakaoTalk is not running.")
@@ -37,6 +78,55 @@ func successResponse(id: String, data: [String: Any]) -> [String: Any] {
 struct Request {
     let id: String
     let command: String
+    let params: [String: Any]
+}
+
+private func isIdentifier(_ value: Any?) -> Bool {
+    guard let text = value as? String else { return false }
+    let bytes = Array(text.utf8)
+    return (1...64).contains(bytes.count) && bytes.allSatisfy {
+        (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+    }
+}
+
+// Limits count Unicode code points, matching the extension's [...text].length.
+private func isText(_ value: Any?, max: Int, allowEmpty: Bool = true) -> Bool {
+    guard let text = value as? String else { return false }
+    let count = text.unicodeScalars.count
+    return count <= max && (allowEmpty || count > 0)
+}
+
+func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
+    func keys(_ expected: Set<String>) -> Bool { Set(params.keys) == expected }
+    switch command {
+    case "openRoom":
+        return keys(["chatId", "title"]) && isText(params["chatId"], max: 128, allowEmpty: false) && isText(params["title"], max: 500, allowEmpty: false)
+    case "getRoomMessages":
+        return keys(["roomToken", "position"]) && isIdentifier(params["roomToken"]) && ["bottom", "older"].contains(params["position"] as? String ?? "")
+    case "getRoomImage":
+        return keys(["roomToken", "imageId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["imageId"])
+    case "showInKakao", "getRoomDate":
+        return keys(["roomToken", "itemId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["itemId"])
+    case "getLinkPreview":
+        guard keys(["url"]), isText(params["url"], max: 2048, allowEmpty: false), let url = (params["url"] as? String)?.lowercased() else { return false }
+        return url.hasPrefix("http://") || url.hasPrefix("https://")
+    case "sendMessage":
+        return keys(["roomToken", "text", "draftAtOpen", "requestId"]) && isIdentifier(params["roomToken"])
+            && isText(params["text"], max: 10_000, allowEmpty: false) && isText(params["draftAtOpen"], max: 10_000) && isIdentifier(params["requestId"])
+    case "stagePhoto":
+        guard keys(["roomToken", "format", "base64"]), isIdentifier(params["roomToken"]),
+              ["jpeg", "png", "heic", "gif", "webp"].contains(params["format"] as? String ?? ""),
+              let data = params["base64"] as? String else { return false }
+        return (1...maximumFrameBytes).contains(data.utf8.count)
+    case "sendPhotos":
+        guard keys(["roomToken", "stageIds", "requestId"]), isIdentifier(params["roomToken"]), isIdentifier(params["requestId"]),
+              let ids = params["stageIds"] as? [Any], (1...10).contains(ids.count), ids.allSatisfy(isIdentifier) else { return false }
+        return Set(ids.compactMap { $0 as? String }).count == ids.count
+    case "closeRoom":
+        return keys(["roomToken", "draft"]) && isIdentifier(params["roomToken"]) && isText(params["draft"], max: 10_000)
+    default:
+        return false
+    }
 }
 struct RequestFailure: Error {
     let error: HostError
@@ -60,15 +150,19 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         }) else { return nil }
         return value
     }
-    guard Set(fields.keys) == Set(["version", "id", "command"]), let id else {
+    let required: Set<String> = ["version", "id", "command"]
+    guard required.isSubset(of: fields.keys), Set(fields.keys).isSubset(of: required.union(["params"])), let id else {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String,
-          ["hello", "getMockChats", "getVisibleChats"].contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + roomCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
-    return Request(id: id, command: command)
+    let params = fields["params"] as? [String: Any]
+    guard roomCommands.contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
+    guard command == "stagePhoto" || bytes.count <= maximumSmallRequestBytes else { throw RequestFailure(error: .requestLarge, id: id) }
+    guard params.map({ paramsValid(command, $0) }) ?? true else { throw RequestFailure(error: .request, id: id) }
+    return Request(id: id, command: command, params: params ?? [:])
 }
 
 private func topLevelTokens(_ bytes: [UInt8]) throws -> [String: String] {
@@ -121,10 +215,14 @@ private func topLevelTokens(_ bytes: [UInt8]) throws -> [String: String] {
     return result
 }
 
+private let outputLock = NSLock()
+
 struct NativeTransport {
     private func readExact(_ length: Int, emptyEOFAllowed: Bool) throws -> Data? {
         var data = Data()
-        var deadline: UInt64? = emptyEOFAllowed ? nil : DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+        // Photo frames can be tens of megabytes, so they get a longer read window.
+        let window: UInt64 = (length > maximumSmallRequestBytes ? largeFrameSeconds : 2) * 1_000_000_000
+        var deadline: UInt64? = emptyEOFAllowed ? nil : DispatchTime.now().uptimeNanoseconds + window
         while data.count < length {
             let wait: Int32
             if let end = deadline {
@@ -136,14 +234,14 @@ struct NativeTransport {
             let status = poll(&descriptor, 1, wait)
             if status == 0 { throw HostError.frameTimeout }
             if status < 0 { if errno == EINTR { continue }; throw HostError.frame }
-            var buffer = [UInt8](repeating: 0, count: min(length - data.count, 8_192))
+            var buffer = [UInt8](repeating: 0, count: min(length - data.count, 65_536))
             let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
             if count == 0 {
                 if data.isEmpty && emptyEOFAllowed { return nil }
                 throw HostError.frame
             }
             if count < 0 { if errno == EINTR { continue }; throw HostError.frame }
-            if deadline == nil { deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000 }
+            if deadline == nil { deadline = DispatchTime.now().uptimeNanoseconds + window }
             data.append(contentsOf: buffer[0..<count])
         }
         return data
@@ -155,9 +253,12 @@ struct NativeTransport {
         guard length <= maximumFrameBytes else { throw HostError.frameLarge }
         return try readExact(Int(length), emptyEOFAllowed: false)
     }
+    // Background replies (link previews) and the request loop share stdout, so frames are written under one lock.
     @discardableResult func writeResponse(_ response: [String: Any]) -> Bool {
+        outputLock.lock()
+        defer { outputLock.unlock() }
         guard let payload = try? JSONSerialization.data(withJSONObject: response, options: [.sortedKeys]),
-              payload.count <= maximumFrameBytes else { return false }
+              payload.count <= maximumResponseBytes else { return false }
         let length = UInt32(payload.count)
         var data = Data((0..<4).map { UInt8(truncatingIfNeeded: length >> ($0 * 8)) })
         data.append(payload)
