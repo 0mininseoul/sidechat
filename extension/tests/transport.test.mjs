@@ -19,10 +19,10 @@ test('connect uses the fixed host and sends only the versioned allowed envelope'
   let host;
   const bridge = new NativeBridge({ connectNative: value => { host = value; return port; } });
   bridge.connect();
-  assert.equal(host, 'com.roomside.readonly');
+  assert.equal(host, 'com.sidechat.host');
   const result = bridge.request('hello');
-  assert.deepEqual(port.sent, [{ version: 1, id: 'roomside-1', command: 'hello' }]);
-  port.receive(hello('roomside-1'));
+  assert.deepEqual(port.sent, [{ version: 1, id: 'sidechat-1', command: 'hello' }]);
+  port.receive(hello('sidechat-1'));
   assert.deepEqual(await result, { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] });
   bridge.disconnect();
 });
@@ -43,7 +43,7 @@ test('native disconnect rejects pending data and ignores a late reply', async ()
   const pending = bridge.request('hello');
   const rejected = assert.rejects(pending, { code: 'DISCONNECTED' });
   port.terminate();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await rejected;
   assert.deepEqual(reasons, ['DISCONNECTED']);
 });
@@ -82,8 +82,8 @@ test('cancelled source requests cannot interfere with a new request on the same 
   bridge.cancelPending();
   await rejected;
   const current = bridge.request('hello');
-  port.receive(hello('roomside-1'));
-  port.receive(hello('roomside-2'));
+  port.receive(hello('sidechat-1'));
+  port.receive(hello('sidechat-2'));
   assert.equal((await current).readOnly, true);
   assert.equal(port.closed, false);
   bridge.disconnect();
@@ -100,8 +100,8 @@ test('manual reconnect accepts a new response while rejecting the old pending on
   await rejected;
   bridge.connect();
   const current = bridge.request('hello');
-  first.receive(hello('roomside-1'));
-  second.receive(hello('roomside-2'));
+  first.receive(hello('sidechat-1'));
+  second.receive(hello('sidechat-2'));
   assert.equal((await current).readOnly, true);
   assert.equal(connects, 2);
   bridge.disconnect();
@@ -117,7 +117,7 @@ test('native errors expose only a code, with no native message or payload', asyn
     assert.equal(error.message.includes('Private'), false);
     return true;
   });
-  port.receive({ version: 1, id: 'roomside-1', ok: false, error: { code: 'AX_NOT_TRUSTED', message: 'Private native information' } });
+  port.receive({ version: 1, id: 'sidechat-1', ok: false, error: { code: 'AX_NOT_TRUSTED', message: 'Private native information' } });
   await rejected;
   bridge.disconnect();
 });
@@ -135,7 +135,7 @@ test('default timers preserve the browser global receiver through a native round
   const bridge = new NativeBridge({ connectNative: () => port });
   bridge.connect();
   const result = bridge.request('hello').then(data => ({ data }), error => ({ error }));
-  assert.doesNotThrow(() => port.receive(hello('roomside-1')));
+  assert.doesNotThrow(() => port.receive(hello('sidechat-1')));
   const outcome = await result;
   assert.equal(outcome.error, undefined);
   assert.equal(outcome.data.readOnly, true);
@@ -153,7 +153,7 @@ test('injected timers are called without receiving the bridge as this', async ()
   });
   bridge.connect();
   const result = bridge.request('hello');
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   assert.equal((await result).readOnly, true);
   assert.equal(scheduleReceiver, undefined);
   assert.equal(cancelReceiver, undefined);

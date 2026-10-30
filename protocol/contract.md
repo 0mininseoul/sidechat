@@ -14,4 +14,4 @@ List data: `{ "source": "mock" | "kakao-visible", "chats": [...], "observedAt": 
 Chat: `{ "id": "...", "title": "...", "preview": "..." | null, "time": "..." | null, "unreadCount": 0 | integer | null, "isSelf": boolean }`.
 Mock IDs: `mock-1`, `mock-2`, `mock-3`. Real IDs are session-only, not message IDs. No conversation body is returned for real lists. Missing unread state is `null`, not assumed read. A real list selection stays in the extension and never opens the official app.
 
-The host verifies the launching extension origin and refuses other origins before processing. Host name: `com.roomside.readonly`. Origin is generated during build and supplied to the host through a constant at build time; never accept a request field for it.
+The host verifies the launching extension origin and refuses other origins before processing. Host name: `com.sidechat.host`. Origin is generated during build and supplied to the host through a constant at build time; never accept a request field for it.

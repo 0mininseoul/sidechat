@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeBridge } from '../src/bridge.mjs';
-import { RoomsideModel } from '../src/model.mjs';
+import { SidechatModel } from '../src/model.mjs';
 import { portFixture } from './helpers.mjs';
 
 function fakeTimers() {
@@ -24,7 +24,7 @@ function setup() {
   const timers = fakeTimers();
   let connections = 0;
   const bridge = new NativeBridge({ connectNative: () => { connections++; return port; } });
-  const model = new RoomsideModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000 });
+  const model = new SidechatModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000 });
   return { model, port, timers, connections: () => connections };
 }
 
@@ -45,7 +45,7 @@ async function connectVisible() {
   const context = setup();
   context.model.setSource('kakao-visible');
   const connecting = context.model.connect();
-  context.port.receive(hello('roomside-1'));
+  context.port.receive(hello('sidechat-1'));
   await connecting;
   return context;
 }
@@ -75,7 +75,7 @@ test('connecting in visible mode starts reading the visible list right away', as
   assert.deepEqual(timers.delays(), [0]);
   timers.fire();
   assert.deepEqual(commands(port), ['hello', 'getVisibleChats']);
-  port.receive(list('roomside-2'));
+  port.receive(list('sidechat-2'));
   await settle();
   assert.equal(model.state.chats[0].preview, '시험용 미리보기');
   model.dispose();
@@ -86,7 +86,7 @@ test('an explicit read still works and takes over the live schedule', async () =
   const reading = model.refresh();
   assert.deepEqual(timers.delays(), []);
   assert.deepEqual(commands(port), ['hello', 'getVisibleChats']);
-  port.receive(list('roomside-2'));
+  port.receive(list('sidechat-2'));
   await reading;
   assert.equal(model.state.chats[0].preview, '시험용 미리보기');
   assert.deepEqual(timers.delays(), [2000]);
@@ -96,14 +96,14 @@ test('an explicit read still works and takes over the live schedule', async () =
 test('visible mode keeps re-reading on an interval without blanking the list', async () => {
   const { model, port, timers } = await connectVisible();
   timers.fire();
-  port.receive(visible('roomside-2', [['합성 방', '첫 미리보기']]));
+  port.receive(visible('sidechat-2', [['합성 방', '첫 미리보기']]));
   await settle();
   assert.deepEqual(timers.delays(), [2000]);
   timers.fire();
   assert.deepEqual(commands(port), ['hello', 'getVisibleChats', 'getVisibleChats']);
   assert.equal(model.state.chats.length, 1);
   assert.equal(model.state.loading, false);
-  port.receive(visible('roomside-3', [['합성 방', '새 미리보기']]));
+  port.receive(visible('sidechat-3', [['합성 방', '새 미리보기']]));
   await settle();
   assert.equal(model.state.chats[0].preview, '새 미리보기');
   assert.deepEqual(timers.delays(), [2000]);
@@ -113,11 +113,11 @@ test('visible mode keeps re-reading on an interval without blanking the list', a
 test('a live update keeps the selected room even when it moves in the list', async () => {
   const { model, port, timers } = await connectVisible();
   timers.fire();
-  port.receive(visible('roomside-2', [['합성 A', '가'], ['합성 B', '나']]));
+  port.receive(visible('sidechat-2', [['합성 A', '가'], ['합성 B', '나']]));
   await settle();
   model.select('visible-s-1');
   timers.fire();
-  port.receive(visible('roomside-3', [['합성 B', '새 메시지'], ['합성 A', '가']]));
+  port.receive(visible('sidechat-3', [['합성 B', '새 메시지'], ['합성 A', '가']]));
   await settle();
   assert.equal(model.state.selectedId, 'visible-s-0');
   assert.equal(model.state.chats.find(chat => chat.id === model.state.selectedId).title, '합성 B');
@@ -127,13 +127,13 @@ test('a live update keeps the selected room even when it moves in the list', asy
 test('a host read error keeps polling so the list comes back by itself', async () => {
   const { model, port, timers } = await connectVisible();
   timers.fire();
-  port.receive(failure('roomside-2', 'WINDOW_UNAVAILABLE'));
+  port.receive(failure('sidechat-2', 'WINDOW_UNAVAILABLE'));
   await settle();
   assert.equal(model.state.error, 'WINDOW_UNAVAILABLE');
   assert.equal(model.state.connection, 'connected');
   assert.deepEqual(timers.delays(), [2000]);
   timers.fire();
-  port.receive(visible('roomside-3', [['합성 방', '다시 보임']]));
+  port.receive(visible('sidechat-3', [['합성 방', '다시 보임']]));
   await settle();
   assert.equal(model.state.error, null);
   assert.equal(model.state.chats[0].preview, '다시 보임');
@@ -155,7 +155,7 @@ test('live reads stop after disconnecting, switching sources or closing the pane
 test('pausing while hidden stops polling and resuming reads at once', async () => {
   const { model, port, timers } = await connectVisible();
   timers.fire();
-  port.receive(visible('roomside-2', [['합성 방', '가']]));
+  port.receive(visible('sidechat-2', [['합성 방', '가']]));
   await settle();
   model.setActive(false);
   assert.deepEqual(timers.delays(), []);
@@ -169,9 +169,9 @@ test('pausing while hidden stops polling and resuming reads at once', async () =
 test('sample mode never schedules live reads', async () => {
   const { model, port, timers } = setup();
   const connecting = model.connect();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await settle();
-  port.receive(list('roomside-2', 'mock'));
+  port.receive(list('sidechat-2', 'mock'));
   await connecting;
   assert.deepEqual(timers.delays(), []);
   model.dispose();
@@ -180,10 +180,10 @@ test('sample mode never schedules live reads', async () => {
 test('an explicit sample connection fetches only hello and mock data', async () => {
   const { model, port } = setup();
   const connecting = model.connect();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await settle();
   assert.deepEqual(port.sent.map(message => message.command), ['hello', 'getMockChats']);
-  port.receive(list('roomside-2', 'mock'));
+  port.receive(list('sidechat-2', 'mock'));
   await connecting;
   assert.equal(model.state.listOrigin, 'host');
   assert.equal(model.state.source, 'mock');
@@ -194,10 +194,10 @@ test('selecting a visible row stays local and never requests a conversation body
   const { model, port } = setup();
   model.setSource('kakao-visible');
   const connecting = model.connect();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await connecting;
   const reading = model.refresh();
-  port.receive(list('roomside-2'));
+  port.receive(list('sidechat-2'));
   await reading;
   const commandsBefore = port.sent.length;
   model.select('visible-1');
@@ -210,11 +210,11 @@ test('switching sources during a read discards the late response and prior selec
   const { model, port } = setup();
   model.setSource('kakao-visible');
   const connecting = model.connect();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await connecting;
   const reading = model.refresh();
   model.setSource('mock');
-  port.receive(list('roomside-2'));
+  port.receive(list('sidechat-2'));
   await reading;
   assert.deepEqual(model.state.chats, []);
   assert.equal(model.state.selectedId, null);
@@ -227,11 +227,11 @@ test('native disconnect clears visible text and a late reply cannot repopulate i
   const { model, port } = setup();
   model.setSource('kakao-visible');
   const connecting = model.connect();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await connecting;
   const reading = model.refresh();
   port.terminate();
-  port.receive(list('roomside-2'));
+  port.receive(list('sidechat-2'));
   await reading;
   assert.deepEqual(model.state.chats, []);
   assert.equal(model.state.selectedId, null);
@@ -243,7 +243,7 @@ test('closing the panel clears all data and stops pending requests', async () =>
   const { model, port } = setup();
   const connecting = model.connect();
   model.dispose();
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await connecting;
   assert.deepEqual(model.state.chats, []);
   assert.equal(model.state.selectedId, null);
@@ -256,15 +256,15 @@ test('a rejected handshake closes its port so a manual reconnect can succeed', a
   const second = portFixture();
   let connections = 0;
   const bridge = new NativeBridge({ connectNative: () => ++connections === 1 ? first : second });
-  const model = new RoomsideModel({ bridge });
+  const model = new SidechatModel({ bridge });
   model.setSource('kakao-visible');
   const failed = model.connect();
-  first.receive({ version: 1, id: 'roomside-1', ok: false, error: { code: 'ORIGIN_DENIED', message: 'Origin denied.' } });
+  first.receive({ version: 1, id: 'sidechat-1', ok: false, error: { code: 'ORIGIN_DENIED', message: 'Origin denied.' } });
   await failed;
   assert.equal(first.closed, true);
   assert.equal(model.state.connection, 'offline');
   const reconnecting = model.connect();
-  second.receive(hello('roomside-2'));
+  second.receive(hello('sidechat-2'));
   await reconnecting;
   assert.equal(model.state.connection, 'connected');
   assert.equal(model.state.error, null);
@@ -275,7 +275,7 @@ test('changing modes during a handshake cancels it and leaves no pending connect
   const { model, port } = setup();
   const connecting = model.connect();
   model.setSource('kakao-visible');
-  port.receive(hello('roomside-1'));
+  port.receive(hello('sidechat-1'));
   await connecting;
   assert.equal(port.closed, true);
   assert.equal(model.state.connection, 'offline');

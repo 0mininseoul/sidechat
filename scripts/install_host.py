@@ -1,11 +1,11 @@
-"""Register only Roomside's own Native Messaging host; never edit app bundles."""
+"""Register only Sidechat's own Native Messaging host; never edit app bundles."""
 import argparse
 import json
 import os
 from pathlib import Path
 import re
 
-HOST_NAME = 'com.roomside.readonly'
+HOST_NAME = 'com.sidechat.host'
 
 
 def register_host(binary, origin, directory):
@@ -16,7 +16,7 @@ def register_host(binary, origin, directory):
         raise ValueError('Build the native host before registration')
     if directory.is_symlink():
         raise ValueError('Refusing a symlink host directory')
-    data = {'name': HOST_NAME, 'description': 'Roomside read-only local host',
+    data = {'name': HOST_NAME, 'description': 'Sidechat local host',
             'path': str(binary.resolve()), 'type': 'stdio', 'allowed_origins': [origin]}
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / (HOST_NAME + '.json')
@@ -40,5 +40,5 @@ if __name__ == '__main__':
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     identity = json.loads((root / 'build/identity.json').read_text())
-    binary = root / 'build/RoomsideHost.app/Contents/MacOS/RoomsideHost'
+    binary = root / 'build/SidechatHost.app/Contents/MacOS/SidechatHost'
     print(register_host(binary, identity['origin'], args.directory))

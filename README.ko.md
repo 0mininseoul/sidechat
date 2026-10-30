@@ -42,11 +42,11 @@ npm run preview
 
 확장과 ⌘K 단축키는 **프로필별**입니다. u0에 설치해도 기존 u1/u2에 자동 설치되지 않습니다. 같은 Mac 사용자 계정의 보조 프로그램 등록은 한 번이면 공유됩니다. 프로필마다 1~3과 단축키 확인을 진행하되, 호스트를 다시 등록할 필요는 없습니다. 새 프로필을 만들 때 Aside가 제공하는 확장 복사는 별도 기능이며 현재 개발용 확장의 복사 동작은 검증하지 않았습니다.
 
-등록 경로: `~/Library/Application Support/Aside/NativeMessagingHosts/com.roomside.readonly.json`
+등록 경로: `~/Library/Application Support/Aside/NativeMessagingHosts/com.sidechat.host.json`. 2026-10-30 이름 변경 전의 등록 파일은 `com.roomside.readonly.json`입니다. 새 이름으로 등록하기 전까지 이 Mac의 설치는 예전 이름을 씁니다.
 
 허용 확장 ID: `laoedijibnkgoonhaalkmpgleabchfmh`
 
-보조 앱: `build/RoomsideHost.app`. 개인 시험용 임시 서명이며 공증된 배포 제품이 아닙니다. 내부 호스트 이름·경로는 기존 연결을 유지하기 위해 보존했습니다. macOS 접근성 권한을 자동으로 켜지 않습니다. 이 Mac에서 성공한 결과가 다른 기기·버전의 호환성을 보장하지는 않습니다.
+보조 앱: `build/SidechatHost.app`. 개인 시험용 임시 서명이며 공증된 배포 제품이 아닙니다. 내부 이름과 호스트 이름은 2026-10-30에 Sidechat으로 바꿨습니다(`com.sidechat.host`). macOS 접근성 권한을 자동으로 켜지 않습니다. 이 Mac에서 성공한 결과가 다른 기기·버전의 호환성을 보장하지는 않습니다.
 
 ## 실제 목록 보기
 

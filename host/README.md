@@ -1,6 +1,6 @@
 # 읽기 전용 네이티브 호스트
 
-Chrome Native Messaging 호스트 이름은 `com.roomside.readonly`입니다. 외부 라이브러리 없이 macOS의 Swift 6.3.3으로 빌드·테스트했습니다. 허용하는 요청은 `hello`, `getMockChats`, `getVisibleChats` 세 가지입니다.
+Chrome Native Messaging 호스트 이름은 `com.sidechat.host`입니다. 외부 라이브러리 없이 macOS의 Swift 6.3.3으로 빌드·테스트했습니다. 허용하는 요청은 `hello`, `getMockChats`, `getVisibleChats` 세 가지입니다.
 
 ## 빌드와 가상 데이터 테스트
 
@@ -15,7 +15,7 @@ python3 -m unittest discover -s host/tests -v
 
 ```sh
 mkdir -p host/.build/module-cache
-swiftc -module-cache-path host/.build/module-cache -o host/.build/RoomsideHost host/Sources/*.swift host/GeneratedOrigin.swift
+swiftc -module-cache-path host/.build/module-cache -o host/.build/SidechatHost host/Sources/*.swift host/GeneratedOrigin.swift
 ```
 
 테스트는 자체 테스트용 origin으로 별도 실행 파일을 만들고 `hello`, `getMockChats`, 잘못된 프레임·요청만 전달합니다. `getVisibleChats`를 실행하지 않으며 실제 앱·접근성 권한을 조회하지 않습니다. 합성 행 파서 테스트도 OS 접근성 API를 사용하지 않습니다. 테스트와 컴파일 캐시는 `host/.build`에만 둡니다. 호스트 설치·등록은 이 폴더의 코드가 수행하지 않습니다.

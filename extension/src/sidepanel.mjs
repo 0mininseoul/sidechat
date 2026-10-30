@@ -1,5 +1,5 @@
 import { NativeBridge } from './bridge.mjs';
-import { RoomsideModel } from './model.mjs';
+import { SidechatModel } from './model.mjs';
 import { mockConversation } from './mock-data.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 
@@ -8,7 +8,7 @@ const bridge = new NativeBridge({
   connectNative: name => globalThis.chrome.runtime.connectNative(name),
   consumeLastError: () => { void globalThis.chrome?.runtime?.lastError; },
 });
-const model = new RoomsideModel({ bridge });
+const model = new SidechatModel({ bridge });
 
 const errors = {
   CONNECT_FAILED: '보조 프로그램에 연결할 수 없어요. 설치 상태를 확인한 뒤 다시 연결해 주세요.',

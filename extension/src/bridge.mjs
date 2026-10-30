@@ -91,7 +91,7 @@ export class NativeBridge {
     if (this.#port) this.disconnect();
     let port;
     try {
-      port = this.#connectNative('com.roomside.readonly');
+      port = this.#connectNative('com.sidechat.host');
       if (!port?.onMessage?.addListener || !port?.onDisconnect?.addListener || !port?.postMessage) throw new Error();
       this.#port = port;
       this.#messageListener = message => {
@@ -155,7 +155,7 @@ export class NativeBridge {
     if (!COMMANDS.has(command)) return Promise.reject(new BridgeError('UNSUPPORTED_COMMAND'));
     if (!this.#port) return Promise.reject(new BridgeError('DISCONNECTED'));
     if (this.#pending.size >= 32) return Promise.reject(new BridgeError('REQUEST_LIMIT'));
-    const request = { version: 1, id: `roomside-${++this.#counter}`, command };
+    const request = { version: 1, id: `sidechat-${++this.#counter}`, command };
     return new Promise((resolve, reject) => {
       const timer = this.#setTimer(() => this.disconnect('TIMEOUT'), this.#timeout);
       this.#pending.set(request.id, { request, resolve, reject, timer });

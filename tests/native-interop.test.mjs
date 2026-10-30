@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { validateResponse } from '../extension/src/bridge.mjs';
 
 const identity = JSON.parse(readFileSync(new URL('../build/identity.json', import.meta.url)));
-const binary = fileURLToPath(new URL('../build/RoomsideHost.app/Contents/MacOS/RoomsideHost', import.meta.url));
+const binary = fileURLToPath(new URL('../build/SidechatHost.app/Contents/MacOS/SidechatHost', import.meta.url));
 
 test('the built Swift host and extension validator interoperate on hello and mock data', () => {
   const requests = [

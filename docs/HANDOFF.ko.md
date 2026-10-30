@@ -47,9 +47,9 @@ npm run preview
 ## 경로와 고정 식별자
 
 - 이전 작업 경로 `/Users/youngminpark/Documents/Codex/2026-10-14/new-chat-3/work/kakao-aside-poc`는 이 저장소를 가리키는 심볼릭 링크다. 소스 사본 두 개가 아니다. 현재 u0 확장과 호스트 등록이 이 별칭을 사용하므로 임의로 삭제하지 않는다.
-- 기존 등록: `~/Library/Application Support/Aside/NativeMessagingHosts/com.roomside.readonly.json`. 이 Mac에서는 재등록하지 않는다. 새 기기에서는 빌드 후 `npm run register-host`를 사용하며 다른 등록을 덮어쓰지 않는다.
-- 확장 ID: `laoedijibnkgoonhaalkmpgleabchfmh`; 호스트: `com.roomside.readonly`; 번들 ID: `com.roomside.readonly.host`; 보조 앱: `build/RoomsideHost.app`.
-- 표시 이름은 Sidechat이다. 내부 `Roomside` 파일명·클래스명·식별자는 호환성을 위해 남겼다. `build/identity.json`의 키는 공개 키이며 새 체크아웃 재현에 필요하다. 다른 `build/` 산출물은 추적하지 않는다.
+- 이름 변경 전 등록: `~/Library/Application Support/Aside/NativeMessagingHosts/com.roomside.readonly.json`. 2026-10-30 이름 변경 후에는 `com.sidechat.host.json` 등록이 필요하다. 등록은 실행 직전에 사용자 확인을 받고, 기존 파일은 지우지 않는다. 새 기기에서는 빌드 후 `npm run register-host`를 사용하며 다른 등록을 덮어쓰지 않는다.
+- 확장 ID: `laoedijibnkgoonhaalkmpgleabchfmh`(유지); 호스트: `com.sidechat.host`; 번들 ID: `com.sidechat.host`; 보조 앱: `build/SidechatHost.app`.
+- 앱 이름은 Sidechat이다. 2026-10-30 내부 파일명·클래스명·식별자를 `Roomside`에서 Sidechat으로 바꿨다. `build/identity.json`의 키는 공개 키이며 새 체크아웃 재현에 필요하다. 다른 `build/` 산출물은 추적하지 않는다.
 
 ## 이미 겪은 문제
 

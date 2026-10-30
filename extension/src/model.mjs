@@ -1,6 +1,6 @@
 import { offlineMockChats } from './mock-data.mjs';
 
-export class RoomsideModel {
+export class SidechatModel {
   #bridge;
   #listeners = new Set();
   #generation = 0;
