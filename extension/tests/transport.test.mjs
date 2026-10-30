@@ -170,3 +170,14 @@ test('injected timers are called without receiving the bridge as this', async ()
   assert.equal(cancelReceiver, undefined);
   bridge.disconnect();
 });
+
+test('slow commands get a longer reply window than the port default', () => {
+  const port = portFixture();
+  const delays = [];
+  const bridge = new NativeBridge({ connectNative: () => port, setTimer: (callback, ms) => { delays.push(ms); return delays.length; }, clearTimer: () => {} });
+  bridge.connect();
+  bridge.request('hello').catch(() => {});
+  bridge.request('getLinkPreview', { url: 'https://a.example/' }).catch(() => {});
+  assert.deepEqual(delays, [5000, 8000]);
+  bridge.disconnect();
+});

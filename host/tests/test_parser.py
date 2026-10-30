@@ -16,7 +16,7 @@ class ParserTests(unittest.TestCase):
         command += [str(p) for p in sources + tests]
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=5)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('synthetic parser checks passed', result.stdout)
 

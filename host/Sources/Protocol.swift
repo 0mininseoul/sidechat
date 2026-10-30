@@ -13,7 +13,7 @@ let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "showInKakao"
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands
+let implementedCommands = baseCommands + ["getLinkPreview"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -214,6 +214,8 @@ private func topLevelTokens(_ bytes: [UInt8]) throws -> [String: String] {
     return result
 }
 
+private let outputLock = NSLock()
+
 struct NativeTransport {
     private func readExact(_ length: Int, emptyEOFAllowed: Bool) throws -> Data? {
         var data = Data()
@@ -250,7 +252,10 @@ struct NativeTransport {
         guard length <= maximumFrameBytes else { throw HostError.frameLarge }
         return try readExact(Int(length), emptyEOFAllowed: false)
     }
+    // Background replies (link previews) and the request loop share stdout, so frames are written under one lock.
     @discardableResult func writeResponse(_ response: [String: Any]) -> Bool {
+        outputLock.lock()
+        defer { outputLock.unlock() }
         guard let payload = try? JSONSerialization.data(withJSONObject: response, options: [.sortedKeys]),
               payload.count <= maximumResponseBytes else { return false }
         let length = UInt32(payload.count)

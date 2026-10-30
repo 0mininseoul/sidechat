@@ -1,4 +1,4 @@
-import { BridgeError, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, validateParams, validateResponse } from './protocol.mjs';
+import { BridgeError, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, requestTimeout, validateParams, validateResponse } from './protocol.mjs';
 
 export { BridgeError, validateResponse };
 
@@ -99,7 +99,7 @@ export class NativeBridge {
     if (new TextEncoder().encode(JSON.stringify(request)).length > limit) return Promise.reject(new BridgeError('REQUEST_TOO_LARGE'));
     this.#counter++;
     return new Promise((resolve, reject) => {
-      const timer = this.#setTimer(() => this.disconnect('TIMEOUT'), this.#timeout);
+      const timer = this.#setTimer(() => this.disconnect('TIMEOUT'), requestTimeout(command, this.#timeout));
       this.#pending.set(request.id, { request, resolve, reject, timer });
       try { this.#port.postMessage(request); }
       catch { this.disconnect('CONNECT_FAILED'); }

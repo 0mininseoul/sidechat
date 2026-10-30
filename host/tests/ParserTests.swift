@@ -216,6 +216,7 @@ import Darwin
         check((0..<1800).allSatisfy { polling.allow(at: TimeInterval($0) * 2) }, "two-second polling runs for an hour")
         try RedactTests.run()
         try ImageCropTests.run()
+        try LinkPreviewTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }
