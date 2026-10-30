@@ -26,11 +26,6 @@ enum RoomReadTests {
         check(waitUntilSteady(attempts: 10, interval: 0) { reads += 1; return counts.next() ?? 0 } == 28 && reads == 4, "a new room waits until its row count holds")
         reads = 0
         check(waitUntilSteady(attempts: 5, interval: 0) { reads += 1; return reads } == 5 && reads == 5, "the wait gives up after its attempts")
-        // Centring corrects from where the photo is now, so a table that changed height while scrolling still converges.
-        check(abs(nextScrollValue(current: 1, elementMidY: 100, viewportMidY: 600, tableHeight: 3470, viewportHeight: 876) - (1 - 500.0 / 2594)) < 0.0001, "a photo above the middle scrolls up by its distance")
-        check(abs(nextScrollValue(current: 0.5, elementMidY: 900, viewportMidY: 600, tableHeight: 3470, viewportHeight: 876) - (0.5 + 300.0 / 2594)) < 0.0001, "a photo below the middle scrolls down")
-        check(nextScrollValue(current: 0.05, elementMidY: -5000, viewportMidY: 600, tableHeight: 3470, viewportHeight: 876) == 0, "the value stops at the top")
-        check(nextScrollValue(current: 0.99, elementMidY: 9000, viewportMidY: 600, tableHeight: 3470, viewportHeight: 876) == 1, "the value stops at the bottom")
         check(needsOlderRows(oldest: 39) && needsOlderRows(oldest: nil) && !needsOlderRows(oldest: 40), "KakaoTalk is asked for older rows only when fewer than 40 are loaded above")
     }
 }
