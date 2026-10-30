@@ -214,6 +214,7 @@ import Darwin
         check(burst.allow(at: 60.05), "budget frees up once the oldest request is a minute old")
         var polling = RequestBudget()
         check((0..<1800).allSatisfy { polling.allow(at: TimeInterval($0) * 2) }, "two-second polling runs for an hour")
+        try RedactTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }
