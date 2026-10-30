@@ -31,6 +31,7 @@
 | `openRoom` | `{chatId (1–128), title (1–500)}` |
 | `getRoomMessages` | `{roomToken, position: "bottom" \| "older"}` |
 | `getRoomImage` | `{roomToken, imageId}` |
+| `getRoomDate` | `{roomToken, itemId}` |
 | `showInKakao` | `{roomToken, itemId}` |
 | `getLinkPreview` | `{url}` (http or https, at most 2048 characters) |
 | `sendMessage` | `{roomToken, text (1–10,000 code points), draftAtOpen (0–10,000), requestId}` |
@@ -63,6 +64,7 @@ All IDs and tokens use the request ID pattern.
 | `openRoom` | `{roomToken, title, members \| null, draft}` |
 | `getRoomMessages` | `{messages ≤ 400, atStart, observedAt}` |
 | `getRoomImage` | `{mime: "image/jpeg", base64, width, height}` |
+| `getRoomDate` | `{text}` (the date read from a date-divider capture, 1–100 characters) |
 | `showInKakao` | `{shown: true}` |
 | `getLinkPreview` | `{url, title \| null, description \| null, siteName \| null, image \| null}` |
 | `sendMessage` | `{status: "sent" \| "unconfirmed" \| "draftChanged", draft}`; `draft` is non-null only when the status is `draftChanged` |
@@ -75,6 +77,9 @@ Each message in `getRoomMessages` has these fields:
 - `mine`, `sender`, `time`, `text`
 - `unreadCount`, `imageId`, `itemId`, `width`, `height`
 - `urls`: at most 20
+- `images`: at most 20 entries of `{imageId, x, y, width, height}`. A photo bundle lists every image with its offset inside the bundle box; `width` and `height` are the box size.
+
+A `date` message has no text; its `itemId` can be passed to `getRoomDate`.
 
 An `emoticon` message carries the text sent with the emoticon in `text`, or `null` if it was sent alone. The emoticon picture is never sent; `itemId` lets the extension ask KakaoTalk to show it.
 
