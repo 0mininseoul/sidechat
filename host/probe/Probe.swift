@@ -72,10 +72,17 @@ struct Kakao {
     }
     var windows: [AXUIElement] { (copy(ax, kAXWindowsAttribute) as? [AXUIElement]) ?? [] }
     var listWindow: AXUIElement? { windows.first { ["KakaoTalk", "카카오톡"].contains(string($0, kAXTitleAttribute) ?? "") } }
-    func window(_ index: Int) throws -> AXUIElement {
-        let all = windows
-        guard all.indices.contains(index) else { throw ProbeFailure.message("WINDOW_INDEX") }
-        return all[index]
+    // "list" is the chat-list window, "room" the only other KakaoTalk window. AXWindows order follows z-order, so indices drift.
+    func window(_ name: String) throws -> AXUIElement {
+        let titles = ["KakaoTalk", "카카오톡"]
+        let match: [AXUIElement]
+        switch name {
+        case "list": match = windows.filter { titles.contains(string($0, kAXTitleAttribute) ?? "") }
+        case "room": match = windows.filter { !titles.contains(string($0, kAXTitleAttribute) ?? "") }
+        default: throw ProbeFailure.message("WINDOW_NAME")
+        }
+        guard match.count == 1 else { throw ProbeFailure.message("WINDOW_COUNT_\(match.count)") }
+        return match[0]
     }
 }
 
@@ -93,16 +100,22 @@ func element(at path: String, in root: AXUIElement) throws -> AXUIElement {
 // accepted only when the operator passes --confirmed-read after checking the self chat in KakaoTalk.
 let operatorConfirmedRead = CommandLine.arguments.contains("--confirmed-read")
 func selfRow(_ kakao: Kakao) throws -> AXUIElement {
+    if let list = kakao.listWindow { _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue) }
     let chats = try KakaoVisibleReader().snapshot(sessionID: "probe").chats
     guard let index = chats.firstIndex(where: { $0.isSelf && ($0.unreadCount == 0 || ($0.unreadCount == nil && operatorConfirmedRead)) }) else {
         throw ProbeFailure.message("NO_READ_SELF_CHAT")
     }
     guard let window = kakao.listWindow else { throw ProbeFailure.message("NO_LIST_WINDOW") }
     var tables: [[AXUIElement]] = []
+    // Stop at list containers: their rows are read through AXVisibleRows, never by walking every cell.
     func walk(_ e: AXUIElement, _ depth: Int) {
-        guard depth < 8 else { return }
-        if ["AXTable", "AXOutline", "AXList"].contains(string(e, kAXRoleAttribute) ?? ""),
-           let rows = copy(e, "AXVisibleRows") as? [AXUIElement], rows.count == chats.count { tables.append(rows) }
+        guard depth < 6 else { return }
+        let role = string(e, kAXRoleAttribute) ?? ""
+        if ["AXTable", "AXOutline", "AXList"].contains(role) {
+            if let rows = copy(e, "AXVisibleRows") as? [AXUIElement], rows.count == chats.count { tables.append(rows) }
+            return
+        }
+        guard ["AXWindow", "AXGroup", "AXSplitGroup", "AXScrollArea", "AXTabGroup"].contains(role) else { return }
         children(e).forEach { walk($0, depth + 1) }
     }
     walk(window, 0)
@@ -202,7 +215,7 @@ struct Probe {
             case "windows":
                 out(["count": kakao.windows.count, "listWindowFound": kakao.listWindow != nil])
             case "tree":
-                guard args.count == 2, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE tree <window>") }
+                guard args.count == 2, case let index = args[1] else { throw ProbeFailure.message("USAGE tree <window>") }
                 out(summaryJSON(try kakao.window(index)))
             case "list-meta":
                 // Counts and flags only: which rows are the self chat and their unread counts.
@@ -228,14 +241,14 @@ struct Probe {
                 try await Task.sleep(nanoseconds: 1_500_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
             case "act":
-                guard args.count == 4, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE act <window> <path> <AXAction>") }
+                guard args.count == 4, case let index = args[1] else { throw ProbeFailure.message("USAGE act <window> <path> <AXAction>") }
                 let target = try element(at: args[2], in: try kakao.window(index))
                 let before = FocusState(kakao)
                 let result = AXUIElementPerformAction(target, args[3] as CFString)
                 try await Task.sleep(nanoseconds: 1_000_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
             case "scroll":
-                guard args.count == 4, let index = Int(args[1]), let to = Double(args[3]) else { throw ProbeFailure.message("USAGE scroll <window> <scrollbar-path> <0..1>") }
+                guard args.count == 4, case let index = args[1], let to = Double(args[3]) else { throw ProbeFailure.message("USAGE scroll <window> <scrollbar-path> <0..1>") }
                 let bar = try element(at: args[2], in: try kakao.window(index))
                 let before = FocusState(kakao)
                 let start = copy(bar, kAXValueAttribute) as? Double
@@ -244,7 +257,7 @@ struct Probe {
                 report(before: before, after: FocusState(kakao),
                        extra: ["axResult": result.rawValue, "valueBefore": start ?? -1, "valueAfter": copy(bar, kAXValueAttribute) as? Double ?? -1])
             case "input-check":
-                guard args.count == 3, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE input-check <window> <input-path>") }
+                guard args.count == 3, case let index = args[1] else { throw ProbeFailure.message("USAGE input-check <window> <input-path>") }
                 let input = try element(at: args[2], in: try kakao.window(index))
                 let before = FocusState(kakao)
                 let original = copy(input, kAXValueAttribute) as? String
@@ -256,7 +269,7 @@ struct Probe {
                 report(before: before, after: FocusState(kakao), extra: ["hadDraft": !(original ?? "").isEmpty, "setResult": set.rawValue,
                                                                           "readBack": readBack, "restoreResult": restore.rawValue, "restored": restored])
             case "capture":
-                guard args.count >= 2, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE capture <window> [element-path]") }
+                guard args.count >= 2, case let index = args[1] else { throw ProbeFailure.message("USAGE capture <window> [element-path]") }
                 let window = try kakao.window(index)
                 let before = FocusState(kakao)
                 let (image, scale, windowFrame) = try await capture(kakao, window: window)
@@ -270,13 +283,41 @@ struct Probe {
                 guard args.count == 2, args[1] == "--allow-self-chat-risk" else { throw ProbeFailure.message("USAGE paste-check --allow-self-chat-risk") }
                 try pasteCheck(kakao)
             case "close":
-                guard args.count == 2, let index = Int(args[1]) else { throw ProbeFailure.message("USAGE close <window>") }
+                guard args.count == 2, case let index = args[1] else { throw ProbeFailure.message("USAGE close <window>") }
                 let window = try kakao.window(index)
                 guard let button = copy(window, kAXCloseButtonAttribute) else { throw ProbeFailure.message("NO_CLOSE_BUTTON") }
                 let before = FocusState(kakao)
                 let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
                 try await Task.sleep(nanoseconds: 700_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
+            case "find-self":
+                // Scrolls only the chat list (no row is opened) until the self chat row is visible.
+                guard let list = kakao.listWindow else { throw ProbeFailure.message("NO_LIST_WINDOW") }
+                guard let area = children(list).first(where: { string($0, kAXRoleAttribute) == kAXScrollAreaRole && children($0).contains { string($0, kAXRoleAttribute) == kAXTableRole } }),
+                      let bar = copy(area, kAXVerticalScrollBarAttribute) else { throw ProbeFailure.message("NO_LIST_SCROLL") }
+                let before = FocusState(kakao)
+                _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
+                var found = -1, pages = 0
+                var seen = Set<Int>()
+                var barValues: [Double] = []
+                for page in 0..<20 {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
+                    let chats = try KakaoVisibleReader().snapshot(sessionID: "probe").chats
+                    seen.insert(chats.map(\.title).joined(separator: "\u{1}").hashValue)
+                    barValues.append((copy(bar as! AXUIElement, kAXValueAttribute) as? Double) ?? -1)
+                    if let index = chats.firstIndex(where: { $0.isSelf }) { found = index; pages = page; break }
+                    _ = AXUIElementPerformAction(area, "AXScrollDownByPage" as CFString)
+                }
+                report(before: before, after: FocusState(kakao), extra: ["selfRowIndex": found, "pagesScrolled": pages, "distinctViews": seen.count, "scrollValues": barValues.map { ($0 * 100).rounded() / 100 }])
+            case "make-main":
+                guard args.count == 2 else { throw ProbeFailure.message("USAGE make-main list|room") }
+                let window = try kakao.window(args[1])
+                let before = FocusState(kakao)
+                let result = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+                try await Task.sleep(nanoseconds: 700_000_000)
+                report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue,
+                                                                          "isMain": (copy(window, kAXMainAttribute) as? Bool) ?? false])
             case "front":
                 out(["frontmostIsKakao": NSWorkspace.shared.frontmostApplication?.bundleIdentifier == kakaoBundle])
             default:
