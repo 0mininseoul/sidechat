@@ -293,6 +293,32 @@ struct Probe {
                 let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
                 try await Task.sleep(nanoseconds: 700_000_000)
                 report(before: before, after: FocusState(kakao), extra: ["axResult": result.rawValue])
+            case "classify":
+                // Per row: element role, side, size and a value CATEGORY (time / count / time-with-count / url-text / text / empty).
+                // Values themselves never leave memory.
+                let window = try kakao.window("room")
+                guard let wf = frame(window), let area = children(window).first, let table = children(area).first(where: { string($0, kAXRoleAttribute) == kAXTableRole }) else { throw ProbeFailure.message("NO_ROOM_TABLE") }
+                func category(_ e: AXUIElement) -> String {
+                    guard let value = copy(e, kAXValueAttribute) as? String, !value.isEmpty else { return "empty" }
+                    let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if v.range(of: "\\A(오전|오후) \\d{1,2}:\\d{2}\\z", options: .regularExpression) != nil { return "time" }
+                    if v.range(of: "\\A\\d{1,3}\\z", options: .regularExpression) != nil { return "count" }
+                    if v.range(of: "\\A\\d{1,3}\\s*(오전|오후) \\d{1,2}:\\d{2}\\z", options: .regularExpression) != nil { return "count+time" }
+                    if v.range(of: "https?://", options: .regularExpression) != nil { return "url-text" }
+                    return "text"
+                }
+                var rowsOut: [[String]] = []
+                for row in children(table).suffix(Int(args.count > 1 ? args[1] : "30") ?? 30) {
+                    guard let cell = children(row).first else { continue }
+                    rowsOut.append(children(cell).map { c in
+                        let f = frame(c) ?? .zero
+                        let side = f.minX - wf.minX < wf.width * 0.45 ? "L" : "R"
+                        let role = (string(c, kAXRoleAttribute) ?? "").replacingOccurrences(of: "AX", with: "")
+                        let kids = children(c).map { (string($0, kAXRoleAttribute) ?? "").replacingOccurrences(of: "AX", with: "") }
+                        return "\(role):\(side):\(Int(f.width))x\(Int(f.height)):\(role == "StaticText" || role == "TextArea" ? category(c) : "-")\(kids.isEmpty ? "" : "[" + kids.joined(separator: ",") + "]")"
+                    })
+                }
+                out(["rows": rowsOut])
             case "open-title":
                 // Opens one room the operator named. Refuses while any room window is open (a Return would reach
                 // its input) and when the row shows an unread count. The title is matched in memory, never printed.
