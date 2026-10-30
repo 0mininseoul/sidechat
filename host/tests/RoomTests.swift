@@ -1,0 +1,85 @@
+import Foundation
+import CoreGraphics
+
+// Synthetic room rows shaped like the stage-0 findings (spec 12a). No real content.
+enum RoomTests {
+    static let window = CGRect(x: 1000, y: 40, width: 380, height: 760)
+    static func n(_ role: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, value: String? = nil, description: Bool = false, pressable: Bool = false, links: [String] = []) -> RoomNode {
+        RoomNode(role: role, frame: CGRect(x: window.minX + x, y: y, width: w, height: h), value: value, hasDescription: description, pressable: pressable, links: links)
+    }
+    static func other(name: String?, text: String, time: String?) -> RoomRow {
+        var cells: [RoomNode] = []
+        if let name { cells += [n("AXButton", 14, 100, 36, 36, description: true), n("AXStaticText", 60, 100, 21, 18, value: name)] }
+        if let time { cells.append(n("AXStaticText", 200, 140, 48, 16, value: time)) }
+        cells += [n("AXImage", 58, 120, 143, 31), n("AXTextArea", 66, 127, 130, 16, value: text)]
+        return RoomRow(cells: cells)
+    }
+    static func mine(_ text: String, time: String?, unread: String? = nil, links: [String] = []) -> RoomRow {
+        var cells: [RoomNode] = []
+        if let time { cells.append(n("AXStaticText", 150, 140, 48, 16, value: time)) }
+        if let unread { cells.append(n("AXStaticText", 186, 124, 8, 14, value: unread)) }
+        cells += [n("AXImage", 200, 120, 160, 31), n("AXTextArea", 207, 127, 146, 16, value: text, links: links)]
+        return RoomRow(cells: cells)
+    }
+
+    static func run() throws {
+        let date = RoomRow(cells: [n("AXButton", 100, 60, 175, 28)])
+        let rows = [date, other(name: "합성 친구", text: "안녕", time: nil), other(name: nil, text: "잘 지내?", time: "오후 3:12"),
+                    mine("응 https://a.example/x 봐", time: "오후 3:13", unread: "1", links: ["https://a.example/x"])]
+        let messages = parseRoom(rows, window: window)
+        ParserTests.check(messages.count == 3, "date divider skipped")
+        ParserTests.check(messages[0].kind == "text" && !messages[0].mine && messages[0].sender == "합성 친구" && messages[0].time == nil, "first message of a group carries the sender")
+        ParserTests.check(messages[1].sender == "합성 친구" && messages[1].time == "오후 3:12", "continuation inherits the sender and keeps its time")
+        ParserTests.check(messages[2].mine && messages[2].sender == nil && messages[2].unreadCount == 1, "my message with unread count")
+        ParserTests.check(messages[2].urls == ["https://a.example/x"], "link URLs collected")
+
+        let photo = RoomRow(cells: [n("AXStaticText", 150, 400, 49, 16, value: "오후 3:20"), n("AXButton", 110, 380, 32, 32, description: true), n("AXImage", 168, 300, 171, 302)])
+        let bundle = RoomRow(cells: [n("AXStaticText", 60, 600, 49, 16, value: "오후 3:21"), n("AXButton", 14, 560, 36, 36, description: true),
+                                     n("AXStaticText", 60, 540, 21, 18, value: "합성 친구"), n("AXButton", 290, 600, 32, 32, description: true),
+                                     n("AXImage", 58, 560, 127, 253), n("AXImage", 186, 560, 127, 127), n("AXImage", 186, 688, 127, 127)])
+        let emoticon = RoomRow(cells: [n("AXStaticText", 200, 900, 49, 16, value: "오후 3:22"), n("AXImage", 58, 800, 122, 122)])
+        let emoticonText = RoomRow(cells: [n("AXImage", 58, 950, 122, 122), n("AXImage", 58, 1080, 120, 31), n("AXTextArea", 66, 1087, 100, 16, value: "같이 보내요")])
+        let card = RoomRow(cells: [n("AXStaticText", 100, 1200, 54, 16, value: "오후 3:23"), n("AXButton", 110, 1200, 32, 32, description: true),
+                                   n("AXButton", 168, 1100, 212, 361, pressable: true), n("AXButton", 168, 1100, 212, 329, pressable: true),
+                                   n("AXTextArea", 179, 1300, 190, 15, value: "카드 제목"), n("AXButton", 169, 1340, 210, 38, pressable: true)])
+        let strange = RoomRow(cells: [n("AXButton", 14, 1500, 36, 36, description: true), n("AXStaticText", 60, 1500, 21, 18, value: "합성 친구"),
+                                      n("AXStaticText", 60, 1520, 60, 18, value: "파일"), n("AXStaticText", 60, 1540, 60, 18, value: "크기"), n("AXButton", 200, 1540, 40, 20, pressable: true)])
+        let more = parseRoom([photo, bundle, emoticon, emoticonText, card, strange], window: window)
+        ParserTests.check(more.count == 7, "photo, bundle of 3, emoticon, emoticon with text, unknown; card row skipped")
+        ParserTests.check(more[0].kind == "photo" && more[0].mine && more[0].imageNode == 2 && more[0].width == 171 && more[0].height == 302, "photo with share button")
+        ParserTests.check(more[1...3].allSatisfy { $0.kind == "photo" && !$0.mine && $0.sender == "합성 친구" } && more[1...3].map(\.imageNode) == [4, 5, 6], "bundle splits into photos")
+        ParserTests.check(more[4].kind == "emoticon" && more[4].text == nil && more[4].imageNode == 1, "square image without share is an emoticon")
+        ParserTests.check(more[5].kind == "emoticon" && more[5].text == "같이 보내요" && more[5].imageNode == 0, "emoticon sent with text keeps the text")
+        ParserTests.check(more[6].kind == "unknown" && more[6].sender == "합성 친구", "unknown row is reported, not guessed")
+
+        do { _ = try resolveOpenTarget([Chat(id: "visible-s-0", title: "합성", preview: nil, time: nil, unreadCount: nil, isSelf: false)], chatId: "visible-s-0", title: "다른 방"); check(false, "title change refused") }
+        catch let error as HostError { check(error.code == "ROOM_CHANGED", "title change refused") }
+        let twins = [Chat(id: "visible-s-0", title: "같은 이름", preview: nil, time: nil, unreadCount: nil, isSelf: false),
+                     Chat(id: "visible-s-1", title: "같은 이름", preview: nil, time: nil, unreadCount: nil, isSelf: false)]
+        do { _ = try resolveOpenTarget(twins, chatId: "visible-s-1", title: "같은 이름"); check(false, "duplicate names refused") }
+        catch let error as HostError { check(error.code == "ROOM_AMBIGUOUS", "duplicate names refused") }
+        do { _ = try resolveOpenTarget(twins, chatId: "visible-s-9", title: "같은 이름"); check(false, "missing row refused") }
+        catch let error as HostError { check(error.code == "ROOM_CHANGED", "missing row refused") }
+        let single = [Chat(id: "visible-s-0", title: "하나", preview: nil, time: nil, unreadCount: 3, isSelf: false)]
+        check((try? resolveOpenTarget(single, chatId: "visible-s-0", title: "하나")) == 0, "matching row resolves")
+
+        check(safeToPressReturn(focusedRole: "AXTable", inListWindow: true), "Return allowed on the list")
+        check(!safeToPressReturn(focusedRole: "AXTextArea", inListWindow: false), "Return refused on a room input")
+        check(!safeToPressReturn(focusedRole: "AXSearchField", inListWindow: true), "Return refused on the search field")
+        check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
+
+        var registry = RoomRegistry<NSObject>()
+        let token = registry.add(NSObject(), openedBySidechat: true)
+        check(token.range(of: "\\A[A-Za-z0-9_-]{16,64}\\z", options: .regularExpression) != nil, "tokens use the request ID alphabet")
+        check((try? registry.entry(token)) != nil, "token resolves")
+        do { _ = try registry.entry("unknown-token-000"); check(false, "unknown token refused") }
+        catch let error as HostError { check(error.code == "ROOM_TOKEN_INVALID", "unknown token refused") }
+
+        var front: pid_t = 10
+        let guardian = FocusGuard(frontmost: { front })
+        check((try? guardian.run { 1 }) == 1, "focus guard passes when nothing changes")
+        do { _ = try guardian.run { front = 20 }; check(false, "focus change stops") }
+        catch let error as HostError { check(error.code == "FOCUS_GUARD", "focus change stops") }
+    }
+    static func check(_ condition: Bool, _ name: String) { ParserTests.check(condition, name) }
+}

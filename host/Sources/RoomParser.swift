@@ -1,0 +1,143 @@
+import Foundation
+import CoreGraphics
+
+// One element inside a KakaoTalk room message cell, as read from accessibility (spec 12a).
+struct RoomNode {
+    let role: String
+    let frame: CGRect
+    let value: String?
+    let hasDescription: Bool
+    let pressable: Bool
+    let links: [String]
+}
+
+struct RoomRow { let cells: [RoomNode] }
+
+struct RoomMessage: Equatable {
+    let kind: String
+    let mine: Bool
+    let sender: String?
+    let time: String?
+    let text: String?
+    let unreadCount: Int?
+    let imageNode: Int?
+    let width: Int?
+    let height: Int?
+    let urls: [String]
+    let rowIndex: Int
+}
+
+private let timePattern = "\\A(오전|오후) \\d{1,2}:\\d{2}\\z"
+private let countPattern = "\\A\\d{1,3}\\z"
+private let urlPattern = try! NSRegularExpression(pattern: "https?://[^\\s<>\"']+")
+
+private func matches(_ value: String?, _ pattern: String) -> Bool {
+    guard let value else { return false }
+    return value.trimmingCharacters(in: .whitespacesAndNewlines).range(of: pattern, options: .regularExpression) != nil
+}
+
+private func urls(in text: String, links: [String]) -> [String] {
+    var found = urlPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { (text as NSString).substring(with: $0.range) }
+    found = found.map { $0.replacingOccurrences(of: "[.,!?;:)\\]}'\"…]+$", with: "", options: .regularExpression) }
+    for link in links where link.lowercased().hasPrefix("http") && !found.contains(link) { found.append(link) }
+    return Array(found.prefix(20))
+}
+
+// Reads message rows without guessing: date dividers and link-card rows are skipped (Sidechat draws its own
+// card from the URL), unrecognized rows become "unknown". A photo bundle yields one photo message per image.
+func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
+    var messages: [RoomMessage] = []
+    var lastSender: String?
+    for (rowIndex, row) in rows.enumerated() {
+        let cells = row.cells
+        guard !cells.isEmpty else { continue }
+        if cells.count == 1, cells[0].role == "AXButton", !cells[0].hasDescription, !cells[0].pressable, cells[0].frame.height <= 40 { continue }
+        if cells.filter({ $0.role == "AXButton" && $0.pressable }).count >= 2 { continue }
+
+        let isSquare = { (f: CGRect) in abs(f.width - f.height) <= 2 }
+        let profile = cells.contains { $0.role == "AXButton" && $0.hasDescription && (34...40).contains($0.frame.width) && isSquare($0.frame) }
+        let share = cells.contains { $0.role == "AXButton" && $0.hasDescription && (28...33).contains($0.frame.width) && isSquare($0.frame) }
+        let statics = cells.filter { $0.role == "AXStaticText" }
+        let time = statics.first { matches($0.value, timePattern) }?.value
+        let count = statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        let names = statics.filter { !matches($0.value, timePattern) && !matches($0.value, countPattern) && !($0.value ?? "").isEmpty }
+        let textAreas = cells.filter { $0.role == "AXTextArea" }
+        let text = textAreas.compactMap(\.value).filter { !$0.isEmpty }.joined(separator: "\n")
+        let links = textAreas.flatMap(\.links)
+        // An image that holds a text area is the bubble behind that text, not content.
+        let contentImages = cells.indices.filter { index in
+            cells[index].role == "AXImage" && !textAreas.contains { cells[index].frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        }
+        let main = textAreas.first?.frame ?? contentImages.first.map { cells[$0].frame }
+        let mine = (main?.midX ?? 0) > window.midX
+        let sender: String? = mine ? nil : (profile ? names.first?.value : lastSender)
+        if !mine, let sender { lastSender = sender }
+        let base = { (kind: String, text: String?, image: Int?) -> RoomMessage in
+            let frame = image.map { cells[$0].frame }
+            return RoomMessage(kind: kind, mine: mine, sender: sender, time: time, text: text, unreadCount: count, imageNode: image,
+                               width: frame.map { Int($0.width) }, height: frame.map { Int($0.height) },
+                               urls: text.map { urls(in: $0, links: links) } ?? [], rowIndex: rowIndex)
+        }
+        let body: String? = text.isEmpty ? nil : text
+        if !contentImages.isEmpty {
+            let first = cells[contentImages[0]].frame
+            if !share, contentImages.count == 1, isSquare(first) || abs(first.width - first.height) <= max(first.width, first.height) * 0.15, (60...220).contains(first.width) {
+                messages.append(base("emoticon", body, contentImages[0]))
+            } else {
+                for image in contentImages { messages.append(base("photo", nil, image)) }
+                if let body { messages.append(base("text", body, nil)) }
+            }
+        } else if let body {
+            messages.append(base("text", body, nil))
+        } else {
+            messages.append(base("unknown", nil, nil))
+        }
+    }
+    return messages
+}
+
+// The row must still be the room the user clicked; duplicate titles are refused rather than guessed.
+func resolveOpenTarget(_ chats: [Chat], chatId: String, title: String) throws -> Int {
+    guard let index = chats.firstIndex(where: { $0.id == chatId }), chats[index].title == title else { throw HostError.roomChanged }
+    guard chats.filter({ $0.title == title }).count == 1 else { throw HostError.roomAmbiguous }
+    return index
+}
+
+// Return opens the selected list row only when KakaoTalk's focus is in the list window and not on any text input;
+// a Return that reached a room input would send its text.
+func safeToPressReturn(focusedRole: String?, inListWindow: Bool) -> Bool {
+    guard inListWindow, let role = focusedRole else { return false }
+    return !["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(role)
+}
+
+struct RoomRegistry<Window> {
+    struct Entry {
+        let window: Window
+        let openedBySidechat: Bool
+    }
+    private(set) var entries: [String: Entry] = [:]
+
+    mutating func add(_ window: Window, openedBySidechat: Bool) -> String {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+        var token: String
+        repeat { token = String((0..<24).map { _ in alphabet.randomElement()! }) } while entries[token] != nil
+        entries[token] = Entry(window: window, openedBySidechat: openedBySidechat)
+        return token
+    }
+    func entry(_ token: String) throws -> Entry {
+        guard let entry = entries[token] else { throw HostError.roomToken }
+        return entry
+    }
+    mutating func remove(_ token: String) { entries.removeValue(forKey: token) }
+}
+
+// Every automatic KakaoTalk action runs inside this guard: if the frontmost app changed, the action is reported as failed.
+struct FocusGuard {
+    let frontmost: () -> pid_t?
+    func run<T>(_ body: () throws -> T) throws -> T {
+        let before = frontmost()
+        let result = try body()
+        guard frontmost() == before else { throw HostError.focusGuard }
+        return result
+    }
+}
