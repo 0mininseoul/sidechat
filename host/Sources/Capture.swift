@@ -46,6 +46,21 @@ func recognizeText(_ image: CGImage) -> String? {
     return text.isEmpty ? nil : String(text.prefix(100))
 }
 
+struct WindowCandidate {
+    let pid: pid_t
+    let frame: CGRect
+    let onScreen: Bool
+}
+
+// The capture source for a room window: same owner and frame. KakaoTalk keeps a closed room window around, ordered
+// out, at the frame the reopened window takes (measured 2026-10-30), so when two match the one on screen wins.
+func matchingWindow(_ windows: [WindowCandidate], pid: pid_t, frame: CGRect) -> Int? {
+    let matches = windows.indices.filter { windows[$0].pid == pid && windows[$0].frame.integral == frame.integral }
+    if matches.count == 1 { return matches[0] }
+    let visible = matches.filter { windows[$0].onScreen }
+    return visible.count == 1 ? visible[0] : nil
+}
+
 private final class CaptureBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Result<(CGImage, CGFloat), HostError>?
@@ -61,14 +76,15 @@ func captureWindow(pid: pid_t, frame: CGRect) throws -> (CGImage, CGFloat) {
     Task.detached {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            let matches = content.windows.filter { $0.owningApplication?.processID == pid && $0.frame.integral == frame.integral }
-            guard matches.count == 1 else { throw HostError.captureFailed }
+            let candidates = content.windows.map { WindowCandidate(pid: $0.owningApplication?.processID ?? 0, frame: $0.frame, onScreen: $0.isOnScreen) }
+            guard let index = matchingWindow(candidates, pid: pid, frame: frame) else { throw HostError.captureFailed }
+            let window = content.windows[index]
             let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
             let configuration = SCStreamConfiguration()
             configuration.width = Int(frame.width * scale)
             configuration.height = Int(frame.height * scale)
             configuration.showsCursor = false
-            let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: matches[0]), configuration: configuration)
+            let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
             box.set(.success((image, scale)))
         } catch {
             box.set(.failure(error as? HostError ?? .captureFailed))

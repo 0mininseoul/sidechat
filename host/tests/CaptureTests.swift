@@ -5,6 +5,14 @@ import AppKit
 
 enum CaptureTests {
     static func run() throws {
+        // KakaoTalk keeps a closed room window, ordered out, at the same frame as the reopened one (measured 2026-10-30).
+        let room = CGRect(x: 1317, y: 39, width: 380, height: 804)
+        let reopened = [WindowCandidate(pid: 7, frame: room, onScreen: false), WindowCandidate(pid: 9, frame: room, onScreen: true),
+                        WindowCandidate(pid: 7, frame: room, onScreen: true), WindowCandidate(pid: 7, frame: CGRect(x: 0, y: 0, width: 1800, height: 39), onScreen: true)]
+        ParserTests.check(matchingWindow(reopened, pid: 7, frame: room) == 2, "the on-screen room window wins over a closed one at the same frame")
+        ParserTests.check(matchingWindow([WindowCandidate(pid: 7, frame: room, onScreen: false)], pid: 7, frame: room) == 0, "a single match is used even when it is off screen")
+        ParserTests.check(matchingWindow([WindowCandidate(pid: 7, frame: room, onScreen: true), WindowCandidate(pid: 7, frame: room, onScreen: true)], pid: 7, frame: room) == nil, "two visible windows at one frame are refused")
+        ParserTests.check(matchingWindow([], pid: 7, frame: room) == nil, "no window means no match")
         // 200x200 px capture of a 100x100 pt window (scale 2), photo drawn 1 pt inside its AX frame.
         let ctx = ImageCropTests.context(200, 200)
         ctx.setFillColor(CGColor(red: 0xB2 / 255.0, green: 0xC7 / 255.0, blue: 0xD9 / 255.0, alpha: 1))
