@@ -56,7 +56,7 @@ while true {
                     catch { response = errorResponse(.linkFailed, id: id) }
                     transport.writeResponse(response)
                 }
-            case "openRoom", "getRoomMessages", "closeRoom":
+            case "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "showInKakao":
                 let response: [String: Any]
                 do {
                     let p = request.params
@@ -64,6 +64,8 @@ while true {
                     switch request.command {
                     case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, sessionID: sessionID)
                     case "getRoomMessages": data = try rooms.read(token: p["roomToken"] as! String, position: p["position"] as! String)
+                    case "getRoomImage": data = try rooms.image(token: p["roomToken"] as! String, imageId: p["imageId"] as! String)
+                    case "showInKakao": data = try rooms.show(token: p["roomToken"] as! String, itemId: p["itemId"] as! String)
                     default: data = try rooms.close(token: p["roomToken"] as! String, draft: p["draft"] as! String)
                     }
                     response = successResponse(id: request.id, data: data)

@@ -85,6 +85,43 @@ final class RoomSession {
         return (entry.window, element)
     }
 
+    func image(token: String, imageId: String) throws -> [String: Any] {
+        let (application, app) = try app()
+        let (window, element) = try element(token: token, id: imageId)
+        guard isAlive(window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
+              let (area, _) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
+        // A loaded photo outside the viewport is not drawn: scroll it into view, capture, then return to the bottom.
+        // AXScrollToVisible does not move KakaoTalk's table, so the scroll bar is set to centre the photo.
+        var scrolled = false
+        if let frame = KakaoApp.frame(element), !viewport.contains(frame),
+           let (_, table) = messageTable(of: window), let tableFrame = KakaoApp.frame(table),
+           let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute), tableFrame.height > viewport.height {
+            let top = frame.minY - tableFrame.minY - (viewport.height - frame.height) / 2
+            let value = min(max(top / (tableFrame.height - viewport.height), 0), 1)
+            try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber) }
+            Thread.sleep(forTimeInterval: 0.25)
+            scrolled = true
+        }
+        defer {
+            if scrolled, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+                _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber)
+            }
+        }
+        guard let elementFrame = KakaoApp.frame(element), viewport.contains(elementFrame) else { throw HostError.captureFailed }
+        let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame)
+        let photo = try photoJPEG(capture: capture, scale: scale, window: windowFrame, element: elementFrame)
+        return ["mime": "image/jpeg", "base64": photo.jpeg.base64EncodedString(), "width": photo.width, "height": photo.height]
+    }
+
+    func show(token: String, itemId: String) throws -> [String: Any] {
+        let (application, app) = try app()
+        let (window, element) = try element(token: token, id: itemId)
+        guard isAlive(window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        showInKakao(window: window, element: element, pid: application.processIdentifier)
+        return ["shown": true]
+    }
+
     func window(token: String) throws -> AXUIElement {
         let entry = try registry.entry(token)
         let (_, app) = try app()
