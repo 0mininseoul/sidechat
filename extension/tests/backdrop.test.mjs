@@ -20,13 +20,13 @@ test('a picture narrower than the screen is scaled to its width and centred', ()
 });
 
 test('the panel sits at the bottom right of its window', () => {
-  const origin = panelOrigin({ screenX: 0, screenY: 39, outerWidth: 1800, outerHeight: 1084, innerWidth: 360, innerHeight: 960, screen: { left: 0, top: 0 } });
-  assert.deepEqual(origin, { x: 1430, y: 153 });
+  const origin = panelOrigin({ screenX: 0, screenY: 39, outerWidth: 1800, outerHeight: 1084, innerWidth: 360, innerHeight: 960, screen: { availLeft: 0, availTop: 39 } });
+  assert.deepEqual(origin, { x: 1430, y: 114 });
 });
 
 test('a window on a second display is measured from that display', () => {
-  const origin = panelOrigin({ screenX: 1900, screenY: 100, outerWidth: 1000, outerHeight: 800, innerWidth: 300, innerHeight: 700, screen: { left: 1800, top: 0 } });
-  assert.deepEqual(origin, { x: 790, y: 190 });
+  const origin = panelOrigin({ screenX: 1900, screenY: 100, outerWidth: 1000, outerHeight: 800, innerWidth: 300, innerHeight: 700, screen: { availLeft: 1800, availTop: 25 } });
+  assert.deepEqual(origin, { x: 790, y: 165 });
 });
 
 test('a host image becomes a data URL with its size', () => {

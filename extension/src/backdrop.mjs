@@ -12,10 +12,11 @@ export function backdropPlacement(picture, screenSize, origin) {
   return { width, height, x: (screenSize.width - width) / 2 - origin.x, y: (screenSize.height - height) / 2 - origin.y };
 }
 
+// Measured from the display's usable area, which starts below the menu bar; the blur hides that difference too.
 export function panelOrigin(view) {
   return {
-    x: view.screenX - (view.screen.left ?? 0) + view.outerWidth - view.innerWidth - PANEL_INSET,
-    y: view.screenY - (view.screen.top ?? 0) + view.outerHeight - view.innerHeight - PANEL_INSET,
+    x: view.screenX - view.screen.availLeft + view.outerWidth - view.innerWidth - PANEL_INSET,
+    y: view.screenY - view.screen.availTop + view.outerHeight - view.innerHeight - PANEL_INSET,
   };
 }
 
