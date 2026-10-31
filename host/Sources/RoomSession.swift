@@ -190,20 +190,27 @@ final class RoomSession {
         return ["stageId": try stage.add(token: token, format: format, base64: base64)]
     }
 
-    private func pasteMenuItem(_ app: AXUIElement) -> AXUIElement? {
-        guard let bar = KakaoApp.copy(app, kAXMenuBarAttribute) else { return nil }
-        var found: AXUIElement?
-        func walk(_ element: AXUIElement, _ depth: Int) {
-            guard found == nil, depth < 4 else { return }
-            if KakaoApp.string(element, kAXMenuItemCmdCharAttribute) == "V", (KakaoApp.copy(element, kAXMenuItemCmdModifiersAttribute) as? Int) == 0 { found = element; return }
-            KakaoApp.children(element).forEach { walk($0, depth + 1) }
-        }
-        walk(bar as! AXUIElement, 0)
-        return found
+    // A background KakaoTalk keeps the menu bar's paste disabled and ignores ⌘V, but the input's own menu works its items
+    // out as it opens. KakaoTalk stays behind throughout (measured 2026-11-01).
+    private func pasteIntoInput(_ field: AXUIElement, window: AXUIElement, app: AXUIElement) -> Bool {
+        AXUIElementSetMessagingTimeout(field, 0.4)
+        _ = AXUIElementPerformAction(field, "AXShowMenu" as CFString)
+        guard let menu = whenAppears(timeout: 0.5, interval: 0.02, find: {
+            [field, window, app].flatMap(KakaoApp.children).first { KakaoApp.role($0) == kAXMenuRole }
+        }) else { return false }
+        return pressPaste(items: KakaoApp.children(menu),
+                          shortcut: { (KakaoApp.string($0, kAXMenuItemCmdCharAttribute), KakaoApp.copy($0, kAXMenuItemCmdModifiersAttribute) as? Int) },
+                          isEnabled: { (KakaoApp.copy($0, kAXEnabledAttribute) as? Bool) == true },
+                          press: { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) },
+                          close: { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) })
     }
 
-    // Unverified on a device until the user allows a paste test (spec 7.6a): paste through the menu,
-    // press a send button if KakaoTalk shows a confirmation window, then restore the pasteboard.
+    // KakaoTalk confirms pasted photos in a sheet on the room window. The window list leaves it out, but it is the main window.
+    private func confirmationSheet(_ app: AXUIElement) -> AXUIElement? {
+        guard let main = KakaoApp.copy(app, kAXMainWindowAttribute).map({ $0 as! AXUIElement }), KakaoApp.role(main) == kAXSheetRole else { return nil }
+        return main
+    }
+
     func sendPhotos(token: String, stageIds: [String]) throws -> [String: Any] {
         let photos = try stage.photos(token: token, ids: stageIds).map { data -> Data in
             guard let png = pngData(data) else { throw HostError.photoInvalid }
@@ -215,17 +222,15 @@ final class RoomSession {
         let before = try mine(token: token, kind: "photo").count
         try guardian.run {
             _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-            guard let focused = focusedElement(app), CFEqual(focused, field), let paste = pasteMenuItem(app) else { throw HostError.structure }
+            guard let focused = focusedElement(app), CFEqual(focused, field) else { throw HostError.structure }
             try withTemporaryPasteboard(.general, items: photos, type: .png) {
-                let windowsBefore = KakaoApp.windows(app)
-                _ = AXUIElementPerformAction(paste, kAXPressAction as CFString)
-                Thread.sleep(forTimeInterval: 1.0)
-                for added in KakaoApp.windows(app) where !windowsBefore.contains(where: { CFEqual($0, added) }) {
-                    if let button = KakaoApp.children(added).first(where: { ["전송", "보내기", "Send"].contains(KakaoApp.string($0, kAXTitleAttribute) ?? "") }) {
-                        _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
-                    }
+                guard pasteIntoInput(field, window: window, app: app) else { throw HostError.structure }
+                if let sheet = whenAppears(timeout: 5, interval: 0.1, find: { confirmationSheet(app) }),
+                   let send = photoSendButton(KakaoApp.children(sheet).filter({ KakaoApp.role($0) == kAXButtonRole }), title: { KakaoApp.string($0, kAXTitleAttribute) }) {
+                    // The sheet closes under the press and the call can report a failure, so only the message below counts.
+                    AXUIElementSetMessagingTimeout(send, 1)
+                    _ = AXUIElementPerformAction(send, kAXPressAction as CFString)
                 }
-                Thread.sleep(forTimeInterval: 0.5)
             }
         }
         stage.clear(token: token)

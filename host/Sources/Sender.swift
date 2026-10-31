@@ -28,6 +28,30 @@ func confirmSent(text: String, before: [String], timeout: TimeInterval, interval
     return false
 }
 
+// Presses a menu's plain paste item. Anything else closes the menu again, so it cannot stay on screen.
+func pressPaste<Item>(items: [Item], shortcut: (Item) -> (key: String?, modifiers: Int?), isEnabled: (Item) -> Bool,
+                      press: (Item) -> Void, close: () -> Void) -> Bool {
+    guard let item = items.first(where: { shortcut($0).key == "V" && shortcut($0).modifiers == 0 }), isEnabled(item) else {
+        close()
+        return false
+    }
+    press(item)
+    return true
+}
+
+func photoSendButton<Button>(_ buttons: [Button], title: (Button) -> String?) -> Button? {
+    buttons.first { ["전송", "보내기", "Send"].contains(title($0) ?? "") }
+}
+
+func whenAppears<Value>(timeout: TimeInterval, interval: TimeInterval, find: () -> Value?) -> Value? {
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+        if let found = find() { return found }
+        Thread.sleep(forTimeInterval: interval)
+    } while Date() < deadline
+    return nil
+}
+
 // Puts photos on the pasteboard for one paste and always restores what the user had there.
 func withTemporaryPasteboard<T>(_ board: NSPasteboard, items: [Data], type: NSPasteboard.PasteboardType, _ body: () throws -> T) rethrows -> T {
     let saved: [[(NSPasteboard.PasteboardType, Data)]] = (board.pasteboardItems ?? []).map { item in

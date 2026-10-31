@@ -32,6 +32,23 @@ enum SenderTests {
                           && restored[1].string(forType: .string) == "두 번째", "pasteboard restored even when pasting fails")
         board.releaseGlobally()
 
+        var pressed: [String] = [], closed = 0
+        let shortcuts: [String: (key: String?, modifiers: Int?)] = ["붙여넣기": ("V", 0), "서식 없이 붙여넣기": ("V", 3), "복사": ("C", 0)]
+        func paste(_ items: [String], enabled: Bool) -> Bool {
+            pressPaste(items: items, shortcut: { shortcuts[$0] ?? (nil, nil) }, isEnabled: { _ in enabled }, press: { pressed.append($0) }, close: { closed += 1 })
+        }
+        ParserTests.check(paste(["복사", "서식 없이 붙여넣기", "붙여넣기"], enabled: true) && pressed == ["붙여넣기"] && closed == 0, "only the plain paste item is pressed")
+        pressed = []
+        ParserTests.check(!paste(["붙여넣기"], enabled: false) && pressed.isEmpty && closed == 1, "a disabled paste closes the menu instead")
+        ParserTests.check(!paste(["복사"], enabled: true) && pressed.isEmpty && closed == 2, "a menu without paste is closed again")
+
+        ParserTests.check(photoSendButton(["취소", "전송"], title: { $0 }) == "전송", "the sheet's send button is found")
+        ParserTests.check(photoSendButton(["취소", "닫기"], title: { $0 }) == nil, "cancel is never taken for send")
+
+        var polls = 0
+        ParserTests.check(whenAppears(timeout: 0.5, interval: 0.01) { () -> String? in polls += 1; return polls < 3 ? nil : "시트" } == "시트" && polls == 3, "waits for a late sheet")
+        ParserTests.check(whenAppears(timeout: 0.05, interval: 0.01) { () -> String? in nil } == nil, "gives up once the time is over")
+
         var stage = PhotoStage()
         let ok = try stage.add(token: "t", format: "png", base64: Data([1, 2, 3]).base64EncodedString())
         ParserTests.check((try? stage.photos(token: "t", ids: [ok]))?.count == 1, "staged photo can be taken")
