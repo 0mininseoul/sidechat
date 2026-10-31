@@ -673,6 +673,16 @@ export function checkAttachment(file) // { ok } | { ok: false, reason: 'type' | 
   git commit -m "docs: record room features and device verification"
   ```
 
+## 추가 작업: 전체 채팅 목록 동기화 (2026-10-31 사용자 승인, 사양 7.12)
+
+- [x] 확장: `chat-index.mjs`에 합치기·찾기, `model.mjs`에 16개→20개씩 동기화, 방이 열린 동안 멈춤, 오류에도 찾은 방 유지.
+- [x] 프로토콜: `getChatPage`, 목록 데이터의 `firstRow`·`rowCount`·`nextRow`, `openRoom`의 `preview`·`time`, 요청 상한 1분 600번.
+- [x] 호스트: `ChatList.swift`에 스크롤·페이지 읽기·방 찾기·맨 위로 되돌리기. 카카오톡이 맨 앞이면 스크롤하지 않는다.
+- [x] 파서: 지난해 시각 형식, 빈 시각, 미리보기 안의 `AXUnknown`, 모양을 모르는 줄 건너뛰기.
+- [x] 화면: 60줄씩 그리기, 진행 표시, 전체 검색.
+- [x] 측정용 빌드로 실제 목록 1,976개 확인(숫자만 출력, 방은 열지 않음).
+- [ ] 사용자가 Aside에서 화면 밖의 방을 찾아 열기.
+
 ## 사양 대조
 
 | 사양 | 작업 |
@@ -692,3 +702,4 @@ export function checkAttachment(file) // { ok } | { ok: false, reason: 'type' | 
 | 속도·크기 상한(7.8, 7.2) | 3 |
 | 데이터 보관(7.10) | 5, 8, 9 (메모리만, 정적 검사) |
 | 검증 규칙(10절) | 1, 12 |
+| 전체 목록 동기화(7.12) | 추가 작업 |

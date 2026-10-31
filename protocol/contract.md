@@ -21,14 +21,15 @@
 
 **Request:** `{ "version": 1, "id": "sidechat-1", "command": "...", "params": { ... } }`
 - `id` matches `[A-Za-z0-9_-]{1,64}`.
-- `params` is required for room commands and forbidden for `hello`, `getMockChats`, `getVisibleChats` and `openCaptureSettings`.
+- `params` is required for `getChatPage` and room commands and forbidden for `hello`, `getMockChats`, `getVisibleChats` and `openCaptureSettings`.
 - Unknown keys, wrong types and out-of-range values return `REQUEST_INVALID`.
 - Unknown commands return `COMMAND_UNSUPPORTED`. So do known commands this build has not implemented yet.
 - No arbitrary script, selector, app ID or raw input is accepted.
 
 | Command | params |
 |---|---|
-| `openRoom` | `{chatId (1–128), title (1–500)}` |
+| `getChatPage` | `{offset (≥ 0), limit (1–20)}` |
+| `openRoom` | `{chatId (1–128), title (1–500), preview (≤ 4,000) \| null, time (≤ 100) \| null}` |
 | `getRoomMessages` | `{roomToken, position: "bottom" \| "older"}` |
 | `getRoomImage` | `{roomToken, imageId}` |
 | `getRoomDate` | `{roomToken, itemId}` |
@@ -50,13 +51,21 @@ All IDs and tokens use the request ID pattern.
 **hello:** `{ "readOnly": boolean, "capabilities": [...] }`.
 - The host lists only the commands it implements.
 - The three base commands are always present.
-- `readOnly` is true exactly when no write command (`openRoom`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`, `closeRoom`) is listed.
+- `readOnly` is true exactly when no write command (`getChatPage`, `openRoom`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`, `closeRoom`) is listed.
 
-**List data:** `{ "source": "mock" | "kakao-visible", "chats": [...], "observedAt": "ISO8601", "partial": true }`.
+**List data:** `{ "source": "mock" | "kakao-visible", "chats": [...], "observedAt": "ISO8601", "partial": true, "firstRow": 0, "rowCount": 1976 }`.
+- `firstRow` is the place of the first row read in KakaoTalk's whole list and `rowCount` is the size of that list. Above 0 in a live read, someone has scrolled KakaoTalk's list.
 - Chat: `{ "id", "title", "preview" | null, "time" | null, "unreadCount" | null, "isSelf" }`.
 - Mock IDs are `mock-1`, `mock-2` and `mock-3`.
-- Visible IDs follow row order and are valid for the session only.
+- Visible IDs end with the row's place in the list and are valid for the session only. The extension renumbers them as rooms move; the host treats the number as where to start looking.
 - A missing unread count is `null`; it is never assumed to be read.
+
+**Chat pages:** `getChatPage` scrolls KakaoTalk's list with its scroll bar and reads rows `offset` to `offset + limit`. Its data is list data plus `nextRow`, the row the next page starts from.
+- A row that cannot be parsed is skipped and `nextRow` moves past it. An oversized page is shortened and `nextRow` points at the first room left out.
+- While KakaoTalk is frontmost the list is not scrolled: the reply shows the rows on screen and `nextRow` equals `offset`.
+- The next `getVisibleChats`, `openRoom` and the host's exit put a scrolled list back at its top.
+
+**Opening a room:** the host looks at the row in `chatId`, then the top of the list, then the screens around that row, for the row with the same `title`, `preview` and `time`. If none has all three, one row with the name is opened (a new message changes the preview); more than one is `ROOM_AMBIGUOUS` and none is `ROOM_CHANGED`.
 
 **Room data**
 
@@ -89,6 +98,6 @@ An `emoticon` message carries the text sent with the emoticon in `text`, or `nul
 
 **Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_INPUT_FOCUSED`, `KAKAO_FULL_SCREEN`, `REQUEST_TOO_LARGE`. `KAKAO_FULL_SCREEN` (also for list reads) means the front window is full screen, which hides KakaoTalk's windows from accessibility; an open room is kept and works again once full screen ends.
 
-**Rate limit:** at most 180 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds.
+**Rate limit:** at most 600 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds and puts the chat list back at its top.
 
 **Origin and host name:** the host checks the launching extension's origin and refuses other origins before processing anything. The origin is a build-time constant and is never taken from a request field. The host name is `com.sidechat.host`.
