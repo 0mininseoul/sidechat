@@ -50,6 +50,9 @@ enum RoomTests {
         ParserTests.check(more[0].kind == "photo" && more[0].mine && more[0].imageNodes == [2] && more[0].width == 171 && more[0].height == 302, "photo with share button")
         ParserTests.check(more[1].kind == "photo" && !more[1].mine && more[1].sender == "합성 친구" && more[1].imageNodes == [4, 5, 6] && more[1].width == 255 && more[1].height == 255, "bundle is one photo message sized to its box")
         ParserTests.check(more[2].kind == "emoticon" && more[2].text == nil && more[2].imageNodes == [1], "square image without share is an emoticon")
+        let myBundle = RoomRow(cells: [n("AXStaticText", 60, 2000, 49, 16, value: "오후 3:30"), n("AXButton", 72, 2000, 32, 32, description: true),
+                                       n("AXImage", 110, 1900, 127, 127), n("AXImage", 238, 1900, 127, 127)])
+        ParserTests.check(parseRoom([myBundle], window: window).first?.mine == true, "my bundle stays mine though its first image sits left of the middle")
         ParserTests.check(more[3].kind == "emoticon" && more[3].text == "같이 보내요" && more[3].imageNodes == [0], "emoticon sent with text keeps the text")
         ParserTests.check(more[4].kind == "unknown" && more[4].sender == "합성 친구", "unknown row is reported, not guessed")
         let box = more[1]

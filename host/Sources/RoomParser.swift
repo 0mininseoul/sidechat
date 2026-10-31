@@ -74,7 +74,9 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let contentImages = cells.indices.filter { index in
             cells[index].role == "AXImage" && !textAreas.contains { cells[index].frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
         }
-        let main = textAreas.first?.frame ?? contentImages.first.map { cells[$0].frame }
+        // The whole bundle decides: its first image can sit left of the middle on either side.
+        let imageFrames = contentImages.map { cells[$0].frame }
+        let main = textAreas.first?.frame ?? imageFrames.dropFirst().reduce(imageFrames.first) { $0?.union($1) }
         let mine = (main?.midX ?? 0) > window.midX
         let sender: String? = mine ? nil : (profile ? names.first?.value : lastSender)
         if !mine, let sender { lastSender = sender }
