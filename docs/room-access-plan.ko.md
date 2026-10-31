@@ -691,7 +691,8 @@ export function checkAttachment(file) // { ok } | { ok: false, reason: 'type' | 
 - [x] 확장: `backdrop.mjs`, 패널 뒤 레이어, 다시 보일 때 새로 받기, `KAKAO_FULL_SCREEN` 문구.
 - [x] 측정용 빌드로 공개 API를 끄고 나와의 채팅 열기·읽기·닫기(숫자만 출력).
 - [ ] 실제 전체 화면에서 방 열기·사진 캡처.
-- [ ] 사용자가 Aside에서 유리 배경 확인.
+- [x] Aside 패널에서 유리 배경 확인(샘플·연결 전 상태, 스크린샷과 픽셀 값).
+- [x] 패널 바탕을 강제로 투명하게 하는 실험. 어두운 화면에서 단색만 보여 채택하지 않음.
 
 ## 사양 대조
 
