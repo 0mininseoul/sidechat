@@ -1,4 +1,7 @@
 import { offlineMockChats } from './mock-data.mjs';
+import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index.mjs';
+
+const PAGE_GAP_MS = 30;
 
 export class SidechatModel {
   #bridge;
@@ -11,7 +14,9 @@ export class SidechatModel {
   #liveInterval;
   #liveTimer = null;
   #active = true;
-  #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [] };
+  #nextRow = 0;
+  #syncHeld = false;
+  #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
 
   constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000 }) {
     this.#bridge = bridge;
@@ -33,7 +38,8 @@ export class SidechatModel {
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { if (!this.#disposed) for (const listener of this.#listeners) listener(this.state); }
   #clear() {
-    Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null });
+    Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null, rowCount: null, synced: false });
+    this.#nextRow = 0;
   }
 
   setSource(source) {
@@ -69,14 +75,41 @@ export class SidechatModel {
     } catch (error) { this.#fail(error, generation); }
   }
 
+  #syncsFullList() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('getChatPage'); }
+  #pageDue() { return this.#syncsFullList() && !this.#state.synced && !this.#syncHeld; }
+
   async #read(command, generation) {
+    const offset = this.#pageDue() ? this.#nextRow : null;
+    let delay = this.#liveInterval;
     try {
-      const data = await this.#bridge.request(command);
+      const data = offset === null ? await this.#bridge.request(command)
+        : await this.#bridge.request('getChatPage', { offset, limit: offset ? PAGE_ROOMS : FIRST_PAGE_ROOMS });
       if (this.#disposed || generation !== this.#generation || data.source !== this.#state.source) return;
-      Object.assign(this.#state, { chats: data.chats, selectedId: this.#selectionIn(data.chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null });
+      let chats = data.chats;
+      if (offset !== null && data.nextRow > offset) {
+        chats = offset ? appendPage(this.#state.chats, data.chats) : mergeTop([], data.chats);
+        this.#nextRow = data.nextRow;
+        delay = PAGE_GAP_MS;
+      } else if (this.#syncsFullList()) chats = this.#withTopRows(data);
+      if (offset !== null && data.nextRow >= data.rowCount) {
+        this.#state.synced = true;
+        delay = this.#liveInterval;
+      }
+      Object.assign(this.#state, { chats, selectedId: this.#selectionIn(chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null, rowCount: data.rowCount ?? null });
       this.#emit();
     } catch (error) { this.#fail(error, generation); }
-    if (!this.#disposed && generation === this.#generation) this.#scheduleLive(this.#liveInterval);
+    if (!this.#disposed && generation === this.#generation) this.#scheduleLive(delay);
+  }
+
+  // A live read only shows the top of the list, so it reorders what the sync found instead of replacing it.
+  // Rows from further down mean someone scrolled KakaoTalk; they say nothing about the order.
+  #withTopRows(data) {
+    const { chats } = this.#state;
+    if (data.firstRow > 0 && chats.length) return chats;
+    if (!this.#nextRow) return mergeTop([], data.chats);
+    const merged = mergeTop(chats, data.chats);
+    this.#nextRow += merged.length - chats.length;
+    return merged;
   }
 
   // Visible ids follow row order, so a room that moves keeps its selection by title.
@@ -107,18 +140,33 @@ export class SidechatModel {
   // The room view slows list reads while a room is open.
   setListInterval(ms) { this.#liveInterval = ms; }
 
+  // An open room comes first: the host answers one request at a time, so the sync waits for the room to close.
+  holdSync(held) {
+    this.#syncHeld = Boolean(held);
+    if (!held && this.#liveTimer !== null && this.#pageDue()) this.#scheduleLive(0);
+  }
+
   setActive(active) {
     if (this.#disposed) return;
     this.#active = Boolean(active);
-    if (this.#active) this.#scheduleLive(0);
-    else this.#stopLive();
+    if (this.#active) { this.#scheduleLive(0); return; }
+    this.#stopLive();
+    // A read of the top makes the host put KakaoTalk's list back where it was.
+    if (this.#pageDue() && this.#nextRow) void this.#bridge.request('getVisibleChats').catch(() => {});
   }
 
   #fail(error, generation) {
     if (this.#disposed || generation !== this.#generation || error?.code === 'CANCELLED') return;
     const connecting = this.#state.connection === 'connecting';
+    const code = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+    // Rebuilding the full list takes a while; a read that fails says nothing about the rooms already found.
+    if (!connecting && this.#syncsFullList() && this.#state.chats.length) {
+      Object.assign(this.#state, { error: code, loading: false });
+      this.#emit();
+      return;
+    }
     this.#clear();
-    this.#state.error = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+    this.#state.error = code;
     if (connecting) {
       this.#state.connection = 'offline';
       this.#bridge.disconnect(this.#state.error);

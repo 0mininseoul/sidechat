@@ -54,7 +54,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings']}}])
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings']}}])
 
     def test_capture_settings_open_without_touching_the_system_in_tests(self):
         messages, _ = self.run_host(frame(self.request(command='openCaptureSettings')))
@@ -120,12 +120,18 @@ class HostTests(unittest.TestCase):
         self.assertEqual(messages[0]['error']['code'], 'REQUEST_TOO_LARGE')
 
     def test_params_required_and_forbidden(self):
-        room = {'chatId': 'visible-s-0', 'title': '합성'}
+        room = {'chatId': 'visible-s-0', 'title': '합성', 'preview': None, 'time': None}
         cases = [(self.request(command='openRoom'), 'REQUEST_INVALID'),
                  (self.request(command='openRoom', params=dict(room, extra=1)), 'REQUEST_INVALID'),
                  (self.request(command='getRoomMessages', params={'roomToken': 'abcDEF0123456789', 'position': 'top'}), 'REQUEST_INVALID'),
                  (self.request(command='getLinkPreview', params={'url': 'file:///etc/hosts'}), 'REQUEST_INVALID'),
                  (self.request(command='openCaptureSettings', params={}), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage'), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage', params={'offset': -1, 'limit': 20}), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage', params={'offset': 0, 'limit': 21}), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage', params={'offset': 1.5, 'limit': 20}), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage', params={'offset': True, 'limit': 20}), 'REQUEST_INVALID'),
+                 (self.request(command='getChatPage', params={'offset': 0, 'limit': 16}), 'KAKAO_NOT_RUNNING'),
                  (self.request(command='openRoom', params=room), 'KAKAO_NOT_RUNNING')]
         for value, code in cases:
             with self.subTest(value=value):
@@ -191,9 +197,9 @@ class HostTests(unittest.TestCase):
         self.assertEqual([message['id'] for message in messages], ['one', 'two'])
 
     def test_request_limit(self):
-        messages, code = self.run_host(frame(self.request()) * 181)
+        messages, code = self.run_host(frame(self.request()) * 601)
         self.assertNotEqual(code, 0)
-        self.assertEqual(len(messages), 181)
+        self.assertEqual(len(messages), 601)
         self.assertEqual(messages[-1]['error']['code'], 'REQUEST_LIMIT')
 
     def test_bad_json_followed_by_valid_request(self):

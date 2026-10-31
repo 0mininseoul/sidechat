@@ -54,6 +54,7 @@ export class RoomModel {
     this.#state = { ...idle(), status: 'opening', chatId: chat.id, title: chat.title, loading: true };
     this.#emit();
     this.#listModel?.setListInterval(LIST_INTERVAL_IN_ROOM);
+    this.#listModel?.holdSync(true);
     try {
       const room = await this.#adapter.openRoom(chat);
       if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
@@ -79,7 +80,10 @@ export class RoomModel {
     this.#token = null;
     this.#state = idle();
     this.#emit();
-    if (wasOpen) this.#listModel?.setListInterval(LIST_INTERVAL);
+    if (wasOpen) {
+      this.#listModel?.setListInterval(LIST_INTERVAL);
+      this.#listModel?.holdSync(false);
+    }
     if (token) { try { await this.#adapter.closeRoom(token, draft); } catch { /* The window may already be gone. */ } }
   }
 

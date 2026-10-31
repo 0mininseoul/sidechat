@@ -37,10 +37,30 @@ final class KakaoVisibleReader {
             return item as! AXUIElement
         }
     }
-    func snapshot(sessionID: String) throws -> ChatSnapshot { try snapshotWithRows(sessionID: sessionID).snapshot }
+    func snapshot(sessionID: String) throws -> ChatSnapshot {
+        try read(locateList(), sessionID: sessionID).snapshot
+    }
 
-    // Also returns the visible row elements, aligned with each chat id's row index, for openRoom.
-    func snapshotWithRows(sessionID: String) throws -> (snapshot: ChatSnapshot, rows: [AXUIElement]) {
+    func rowCount(_ table: AXUIElement) throws -> Int {
+        try budget()
+        var count: CFIndex = 0
+        guard AXUIElementGetAttributeValueCount(table, kAXRowsAttribute as CFString, &count) == .success else { throw HostError.list }
+        return count
+    }
+
+    // The range of list rows on screen right now, without reading any of them.
+    func visibleRange(_ table: AXUIElement) throws -> ClosedRange<Int>? {
+        let visible = try requireVisibleRows(elements(table, "AXVisibleRows", limit: 50))
+        guard let first = visible.first, let last = visible.last else { return nil }
+        return try number(of: first)...number(of: last)
+    }
+
+    private func number(of row: AXUIElement) throws -> Int {
+        guard let number = try copy(row, "AXIndex") as? Int, number >= 0 else { throw HostError.structure }
+        return number
+    }
+
+    func locateList() throws -> (table: AXUIElement, mode: VisibleListMode) {
         let application = try KakaoApp.locate()
         let app = KakaoApp.element(application)
         let window = try KakaoApp.listWindow(app)
@@ -70,12 +90,18 @@ final class KakaoVisibleReader {
         }
         let selection = try discoverVisibleList(inspect(window, path: []))
         guard let table = tables[selection.path] else { throw HostError.list }
-        let visible = try requireVisibleRows(elements(table, "AXVisibleRows", limit: 50))
+        return (table, selection.mode)
+    }
+
+    // Also returns the row elements on screen, keyed by their place in the list, for openRoom.
+    func read(_ list: (table: AXUIElement, mode: VisibleListMode), sessionID: String) throws -> (snapshot: ChatSnapshot, rows: [Int: AXUIElement]) {
+        let visible = try requireVisibleRows(elements(list.table, "AXVisibleRows", limit: 50))
+        let numbers = try visible.map(number)
         func rowNode(_ element: AXUIElement, depth: Int, count: inout Int) throws -> ChatNode {
             count += 1
             guard count <= 40, depth <= 4 else { throw HostError.structure }
             let role = try string(element, kAXRoleAttribute)
-            let policy = try rowReadPolicy(role: role, mode: selection.mode)
+            let policy = try rowReadPolicy(role: role, mode: list.mode)
             // Structural text/container nodes do not expose reliable semantic
             // metadata. Query only fields the selected parser actually uses.
             let identifier = policy.identifier ? try string(element, kAXIdentifierAttribute) : ""
@@ -92,10 +118,18 @@ final class KakaoVisibleReader {
             return ChatNode(role: role, identifier: identifier, label: label, value: value, children: children)
         }
         var rows: [ChatNode] = []
-        for row in visible { var count = 0; rows.append(try rowNode(row, depth: 0, count: &count)) }
-        let chats = try parseRowsSkippingUnknown(rows, sessionID: sessionID, mode: selection.mode)
-        try budget()
-        return (ChatSnapshot(source: "kakao-visible", chats: chats, observedAt: ISO8601DateFormatter().string(from: Date())), visible)
+        var readable: [Int] = []
+        for (row, number) in zip(visible, numbers) {
+            var count = 0
+            // A row of an unknown shape is left out, like one the parser does not recognize.
+            do { rows.append(try rowNode(row, depth: 0, count: &count)); readable.append(number) }
+            catch let error as HostError where error.code == HostError.structure.code { continue }
+        }
+        guard visible.isEmpty || !rows.isEmpty else { throw HostError.structure }
+        let chats = try parseRowsSkippingUnknown(rows, sessionID: sessionID, mode: list.mode, rowNumbers: readable)
+        let snapshot = ChatSnapshot(source: "kakao-visible", chats: chats, observedAt: ISO8601DateFormatter().string(from: Date()),
+                                    firstRow: numbers.first ?? 0, rowCount: try rowCount(list.table))
+        return (snapshot, Dictionary(zip(numbers, visible), uniquingKeysWith: { first, _ in first }))
     }
 }
 

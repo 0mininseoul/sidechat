@@ -104,10 +104,13 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
 }
 
 // The row must still be the room the user clicked; duplicate titles are refused rather than guessed.
-func resolveOpenTarget(_ chats: [Chat], chatId: String, title: String) throws -> Int {
-    guard let index = chats.firstIndex(where: { $0.id == chatId }), chats[index].title == title else { throw HostError.roomChanged }
-    guard chats.filter({ $0.title == title }).count == 1 else { throw HostError.roomAmbiguous }
-    return index
+// A room's rows among these: the one still showing what the list showed, otherwise every row with its name
+// (a new message changes the preview). Many rooms share a name, so a name alone proves little.
+func roomRows(title: String, preview: String?, time: String?, in chats: [Chat]) throws -> (exact: Chat?, named: [Chat]) {
+    let named = chats.filter { $0.title == title }
+    let exact = named.filter { $0.preview == preview && $0.time == time }
+    guard exact.count <= 1 else { throw HostError.roomAmbiguous }
+    return (exact.first, named)
 }
 
 // Return opens the selected list row only when KakaoTalk's focus is in the list window and not on any text input;

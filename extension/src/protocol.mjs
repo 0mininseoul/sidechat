@@ -1,14 +1,16 @@
 // Native protocol v1: command list, request params and response shapes for both directions.
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
+const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
-const WRITE_COMMANDS = new Set(['openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
+const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
 const UTILITY_COMMANDS = ['openCaptureSettings'];
-export const COMMANDS = [...BASE_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
+export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'system', 'date', 'unknown']);
 const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
+export const MAX_PAGE_ROOMS = 20;
 export const MAX_TEXT = 10000;
 export const MAX_SMALL_REQUEST = 65536;
 export const MAX_PHOTO_REQUEST = 29360128;
@@ -27,7 +29,7 @@ export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 // The host answers one request at a time; a send can hold it for about 6 s while it confirms, so anything
 // queued behind it waits longer than the port default. Link previews run apart but may take up to 5 s.
 const TIMEOUTS = {
-  getLinkPreview: 8000, getVisibleChats: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
+  getLinkPreview: 8000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
   showInKakao: 15000, closeRoom: 15000, sendMessage: 15000, stagePhoto: 15000, sendPhotos: 20000,
 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
@@ -57,7 +59,10 @@ const isImage = value => objectWithKeys(value, ['mime', 'base64', 'width', 'heig
 const isHttpUrl = value => typeof value === 'string' && value.length <= 2048 && /^https?:\/\//i.test(value);
 
 const PARAMS = {
-  openRoom: p => objectWithKeys(p, ['chatId', 'title']) && codePoints(p.chatId, 128, { allowEmpty: false }) && codePoints(p.title, 500, { allowEmpty: false }),
+  getChatPage: p => objectWithKeys(p, ['offset', 'limit']) && isCount(p.offset, false)
+    && isSize(p.limit) && p.limit <= MAX_PAGE_ROOMS,
+  openRoom: p => objectWithKeys(p, ['chatId', 'title', 'preview', 'time']) && codePoints(p.chatId, 128, { allowEmpty: false }) && codePoints(p.title, 500, { allowEmpty: false })
+    && codePoints(p.preview, 4000, { nullable: true }) && codePoints(p.time, 100, { nullable: true }),
   getRoomMessages: p => objectWithKeys(p, ['roomToken', 'position']) && isId(p.roomToken) && ['bottom', 'older'].includes(p.position),
   getRoomImage: p => objectWithKeys(p, ['roomToken', 'imageId']) && isId(p.roomToken) && isId(p.imageId),
   showInKakao: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
@@ -121,8 +126,10 @@ function validateHello(data) {
 
 function validateList(data, command) {
   const source = command === 'getMockChats' ? 'mock' : 'kakao-visible';
-  if (!objectWithKeys(data, ['source', 'chats', 'observedAt', 'partial']) || data.source !== source
+  const page = command === 'getChatPage';
+  if (!objectWithKeys(data, ['source', 'chats', 'observedAt', 'partial', 'firstRow', 'rowCount', ...(page ? ['nextRow'] : [])]) || data.source !== source
     || data.partial !== true || !Array.isArray(data.chats) || data.chats.length > 100
+    || !isCount(data.firstRow, false) || !isCount(data.rowCount, false) || (page && !isCount(data.nextRow, false))
     || typeof data.observedAt !== 'string' || !ISO_TIME.test(data.observedAt)
     || !Number.isFinite(Date.parse(data.observedAt))) invalid();
   const ids = new Set();
@@ -136,7 +143,7 @@ function validateList(data, command) {
     ids.add(chat.id);
     return { id: chat.id, title: chat.title, preview: chat.preview, time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf };
   });
-  return { source, chats, observedAt: data.observedAt, partial: true };
+  return { source, chats, observedAt: data.observedAt, partial: true, firstRow: data.firstRow, rowCount: data.rowCount, ...(page ? { nextRow: data.nextRow } : {}) };
 }
 
 export function validateResponse(message, request) {
@@ -154,7 +161,7 @@ export function validateResponse(message, request) {
   }
   if (!objectWithKeys(message, ['version', 'id', 'ok', 'data'])) invalid();
   if (request.command === 'hello') return { ok: true, data: validateHello(message.data) };
-  if (BASE_COMMANDS.includes(request.command)) return { ok: true, data: validateList(message.data, request.command) };
+  if (BASE_COMMANDS.includes(request.command) || LIST_COMMANDS.includes(request.command)) return { ok: true, data: validateList(message.data, request.command) };
   if (!DATA[request.command](message.data)) invalid();
   return { ok: true, data: message.data };
 }

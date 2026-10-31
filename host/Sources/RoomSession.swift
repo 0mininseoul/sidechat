@@ -5,10 +5,13 @@ import ApplicationServices
 // Opens, reads and closes KakaoTalk room windows without bringing KakaoTalk forward (spec 7.3–7.7, 12a).
 // Every automatic action runs inside FocusGuard; nothing here activates KakaoTalk or raises a window.
 final class RoomSession {
+    private let chatList: ChatListWalker
     private var registry = RoomRegistry<AXUIElement>()
     private var elementIDs: [String: [(element: AXUIElement, id: String)]] = [:]
     private var idCounter = 0
     private let guardian = FocusGuard(frontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier })
+
+    init(chatList: ChatListWalker) { self.chatList = chatList }
 
     private func app() throws -> (NSRunningApplication, AXUIElement) {
         let application = try KakaoApp.locate()
@@ -32,7 +35,7 @@ final class RoomSession {
         return nil
     }
 
-    func open(chatId: String, title: String, sessionID: String) throws -> [String: Any] {
+    func open(chatId: String, title: String, preview: String?, time: String?, sessionID: String) throws -> [String: Any] {
         let (application, app) = try app()
         let list = try KakaoApp.listWindow(app)
         let before = KakaoApp.windows(app)
@@ -43,11 +46,10 @@ final class RoomSession {
             window = existing
         } else {
             _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
-            let (snapshot, rows) = try KakaoVisibleReader().snapshotWithRows(sessionID: sessionID)
-            let index = try resolveOpenTarget(snapshot.chats, chatId: chatId, title: title)
-            guard let rowIndex = Int(chatId.split(separator: "-").last ?? ""), rows.indices.contains(rowIndex), rowIndex == index || snapshot.chats[index].id == chatId else { throw HostError.roomChanged }
+            defer { chatList.putBack() }
+            let row = try chatList.reveal(chatId: chatId, title: title, preview: preview, time: time, sessionID: sessionID)
             window = try guardian.run {
-                guard AXUIElementSetAttributeValue(rows[rowIndex], kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success else { throw HostError.roomUnavailable }
+                guard AXUIElementSetAttributeValue(row, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success else { throw HostError.roomUnavailable }
                 // Return opens the selected row only while KakaoTalk's focus is in the list, never on an input.
                 let focused = KakaoApp.copy(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
                 let focusedWindow = focused.flatMap { KakaoApp.copy($0, kAXWindowAttribute) }.map { $0 as! AXUIElement }

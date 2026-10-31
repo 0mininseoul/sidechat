@@ -48,12 +48,16 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 14);
+  assert.equal(COMMANDS.length, 15);
   assert.doesNotThrow(() => validateParams('hello', undefined));
+  assert.doesNotThrow(() => validateParams('getChatPage', { offset: 36, limit: 20 }));
+  for (const params of [undefined, { offset: -1, limit: 20 }, { offset: 0, limit: 0 }, { offset: 0, limit: 21 }, { offset: 1.5, limit: 20 }, { offset: 0 }]) {
+    assert.throws(() => validateParams('getChatPage', params), { code: 'INVALID_REQUEST' });
+  }
   assert.throws(() => validateParams('hello', {}), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateParams('openRoom', undefined), { code: 'INVALID_REQUEST' });
-  assert.throws(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성', extra: 1 }), { code: 'INVALID_REQUEST' });
-  assert.doesNotThrow(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성' }));
+  assert.throws(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성', preview: null, time: null, extra: 1 }), { code: 'INVALID_REQUEST' });
+  assert.doesNotThrow(() => validateParams('openRoom', { chatId: 'visible-s-0', title: '합성', preview: '미리보기', time: null }));
   assert.throws(() => validateParams('getRoomMessages', { roomToken: token, position: 'top' }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateParams('getLinkPreview', { url: 'file:///etc/hosts' }), { code: 'INVALID_REQUEST' });
   assert.doesNotThrow(() => validateParams('sendMessage', { roomToken: token, text: '😀'.repeat(10000), draftAtOpen: '', requestId: 'send-1' }));

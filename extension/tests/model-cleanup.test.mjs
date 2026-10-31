@@ -6,7 +6,7 @@ import { portFixture } from './helpers.mjs';
 
 // Every connection, timer and response is synthetic. No native host is opened.
 const makeList = id => ({ version: 1, id, ok: true, data: {
-  source: 'kakao-visible', observedAt: '2026-10-28T00:00:00Z', partial: true,
+  source: 'kakao-visible', observedAt: '2026-10-28T00:00:00Z', partial: true, firstRow: 0, rowCount: 1,
   chats: [1, 2].map(index => ({
     id: `synthetic-${index}`, title: '합성 항목', preview: '합성 미리보기',
     time: null, unreadCount: null, isSelf: false,

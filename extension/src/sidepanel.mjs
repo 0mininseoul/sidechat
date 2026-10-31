@@ -53,7 +53,11 @@ const fallbackError = '보조 프로그램의 응답을 처리하지 못했어�
 const attachErrors = { type: '사진만 보낼 수 있어요. (JPEG·PNG·HEIC·GIF·WebP)', size: '사진은 한 장에 20MB까지 보낼 수 있어요.', count: '한 번에 10장까지 보낼 수 있어요.' };
 const message = code => (code ? errors[code] || fallbackError : '');
 
+const LIST_STEP = 60;
+const count = number => number.toLocaleString('ko-KR');
+
 let query = '';
+let listLimit = LIST_STEP;
 let unavailableChat = null;
 let lastFirstKey = null;
 
@@ -85,21 +89,22 @@ function openLink(url) {
 function renderListView(state) {
   const visible = state.source !== 'mock';
   const connected = state.connection === 'connected';
-  $('source-label').textContent = visible ? '보이는 목록' : '샘플 대화';
+  const syncing = visible && connected && state.capabilities.includes('getChatPage') && !state.synced;
+  $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
   $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
   $('live').hidden = !(visible && connected);
   $('refresh').disabled = state.loading || (visible && !connected);
   $('list-error').hidden = !state.error;
   $('list-error').textContent = message(state.error);
-  $('list-caption').textContent = visible ? '카카오톡에 보이는 목록' : '직접 만든 예시';
-  const count = renderList($('rows'), state.chats, { query, onOpen: openChat });
-  $('chat-count').textContent = String(state.chats.length);
-  $('empty-list').hidden = count > 0;
-  $('empty-list').textContent = state.chats.length && query ? '찾는 채팅방이 없어요.'
+  $('list-caption').textContent = !visible ? '직접 만든 예시' : syncing ? `${count(state.chats.length)}개 읽는 중` : state.synced ? '전체 목록' : '카카오톡 목록';
+  const found = renderList($('rows'), state.chats, { query, limit: listLimit, onOpen: openChat });
+  $('chat-count').textContent = count(state.rowCount ?? state.chats.length);
+  $('empty-list').hidden = found > 0;
+  $('empty-list').textContent = state.chats.length && query ? (syncing ? '아직 목록을 읽는 중이에요. 찾으면 바로 보여 줘요.' : '찾는 채팅방이 없어요.')
     : state.loading ? '목록을 가져오고 있어요.'
     : !visible ? '샘플 대화를 다시 보려면 새로고침을 눌러 주세요.'
-    : connected ? '보이는 목록을 가져오고 있어요.' : '연결하면 카카오톡에 보이는 목록을\n실시간으로 보여줘요.';
+    : connected ? '목록을 가져오고 있어요.' : '연결하면 카카오톡 채팅 목록을\n실시간으로 보여줘요.';
 }
 
 function renderRoom(state) {
@@ -171,7 +176,13 @@ $('conn').addEventListener('click', () => {
   else void model.connect();
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
-$('search').addEventListener('input', event => { query = event.target.value; renderListView(model.state); });
+$('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
+$('list-body').addEventListener('scroll', () => {
+  const body = $('list-body');
+  if (body.scrollHeight - body.scrollTop - body.clientHeight > 400) return;
+  listLimit += LIST_STEP;
+  renderListView(model.state);
+});
 $('back').addEventListener('click', () => {
   showRoom(false);
   unavailableChat = null;

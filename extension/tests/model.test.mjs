@@ -31,13 +31,19 @@ function setup() {
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const hello = id => ({ version: 1, id, ok: true, data: { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] } });
 const list = (id, source = 'kakao-visible') => ({ version: 1, id, ok: true, data: {
-  source, observedAt: '2026-10-27T11:00:00Z', partial: true,
+  source, observedAt: '2026-10-27T11:00:00Z', partial: true, firstRow: 0, rowCount: 1,
   chats: [{ id: source === 'mock' ? 'mock-1' : 'visible-1', title: '합성 테스트', preview: '시험용 미리보기', time: null, unreadCount: null, isSelf: false }],
 } });
 const visible = (id, rooms) => ({ version: 1, id, ok: true, data: {
-  source: 'kakao-visible', observedAt: '2026-10-29T11:00:00Z', partial: true,
+  source: 'kakao-visible', observedAt: '2026-10-29T11:00:00Z', partial: true, firstRow: 0, rowCount: rooms.length,
   chats: rooms.map(([title, preview], index) => ({ id: `visible-s-${index}`, title, preview, time: null, unreadCount: 0, isSelf: false })),
 } });
+const syncHello = id => ({ version: 1, id, ok: true, data: { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'getChatPage'] } });
+const rows = (id, titles, { firstRow = 0, rowCount = 100, nextRow } = {}) => ({ version: 1, id, ok: true, data: {
+  source: 'kakao-visible', observedAt: '2026-10-31T11:00:00Z', partial: true, firstRow, rowCount, ...(nextRow === undefined ? {} : { nextRow }),
+  chats: titles.map((title, index) => ({ id: `visible-s-${firstRow + index}`, title, preview: null, time: null, unreadCount: 0, isSelf: false })),
+} });
+const names = (prefix, count) => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
 const failure = (id, code) => ({ version: 1, id, ok: false, error: { code, message: 'Synthetic failure.' } });
 const commands = port => port.sent.map(message => message.command);
 
@@ -305,4 +311,158 @@ test('connect keeps the host capabilities so the view can gate room features', a
   model.disconnect();
   assert.deepEqual(model.state.capabilities, []);
   model.dispose();
+});
+
+async function connectSync() {
+  const context = setup();
+  context.model.setSource('kakao-visible');
+  const connecting = context.model.connect();
+  context.port.receive(syncHello('sidechat-1'));
+  await connecting;
+  return context;
+}
+
+// Fires the waiting timer and answers the request it sends.
+async function step({ port, timers }, answer) {
+  timers.fire();
+  await settle();
+  const request = port.sent.at(-1);
+  port.receive(answer(request.id));
+  await settle();
+  return request;
+}
+
+test('the first read takes 16 rooms and the rest follow 20 at a time, each shown at once', async () => {
+  const context = await connectSync();
+  const first = await step(context, id => rows(id, names('가', 16), { rowCount: 40, nextRow: 16 }));
+  assert.equal(first.command, 'getChatPage');
+  assert.deepEqual(first.params, { offset: 0, limit: 16 });
+  assert.equal(context.model.state.chats.length, 16);
+  assert.equal(context.model.state.synced, false);
+  assert.equal(context.model.state.rowCount, 40);
+  const second = await step(context, id => rows(id, names('나', 20), { firstRow: 16, rowCount: 40, nextRow: 36 }));
+  assert.deepEqual(second.params, { offset: 16, limit: 20 });
+  assert.equal(context.model.state.chats.length, 36);
+  const last = await step(context, id => rows(id, names('다', 4), { firstRow: 36, rowCount: 40, nextRow: 40 }));
+  assert.deepEqual(last.params, { offset: 36, limit: 20 });
+  assert.equal(context.model.state.chats.length, 40);
+  assert.equal(context.model.state.synced, true);
+});
+
+test('pages follow each other quickly and live reads return to the normal interval', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, names('가', 16), { rowCount: 20, nextRow: 16 }));
+  assert.ok(context.timers.delays()[0] < 200);
+  await step(context, id => rows(id, names('나', 4), { firstRow: 16, rowCount: 20, nextRow: 20 }));
+  assert.deepEqual(context.timers.delays(), [2000]);
+});
+
+test('after the sync a live read moves changed rooms up and keeps every other room', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 3, nextRow: 3 }));
+  const live = await step(context, id => rows(id, ['다', '가'], { rowCount: 3 }));
+  assert.equal(live.command, 'getVisibleChats');
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['다', '가', '나']);
+  assert.deepEqual(context.model.state.chats.map(chat => chat.id), ['visible-s-0', 'visible-s-1', 'visible-s-2']);
+});
+
+test('rows read while KakaoTalk is scrolled elsewhere do not reorder the list', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 3, nextRow: 3 }));
+  await step(context, id => rows(id, ['다'], { firstRow: 2, rowCount: 3 }));
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나', '다']);
+});
+
+test('a page that could not scroll shows the rows on screen and tries again at the live interval', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나'], { rowCount: 40, nextRow: 0 }));
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나']);
+  assert.deepEqual(context.timers.delays(), [2000]);
+  const retry = await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 40, nextRow: 3 }));
+  assert.deepEqual(retry.params, { offset: 0, limit: 16 });
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나', '다']);
+});
+
+test('a list that shrank below the sync position ends the sync', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 10, nextRow: 3 }));
+  await step(context, id => rows(id, [], { firstRow: 3, rowCount: 3, nextRow: 3 }));
+  assert.equal(context.model.state.synced, true);
+  assert.equal(context.model.state.chats.length, 3);
+  assert.deepEqual(context.timers.delays(), [2000]);
+});
+
+test('a page that could not scroll mid-sync keeps the rooms found so far', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 40, nextRow: 3 }));
+  await step(context, id => rows(id, ['가', '나'], { rowCount: 40, nextRow: 3 }));
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나', '다']);
+  const next = await step(context, id => rows(id, ['라'], { firstRow: 3, rowCount: 40, nextRow: 4 }));
+  assert.deepEqual(next.params, { offset: 3, limit: 20 });
+});
+
+test('a room arriving from below mid-sync moves the sync position down with it', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나'], { rowCount: 40, nextRow: 2 }));
+  context.model.holdSync(true);
+  await step(context, id => rows(id, ['새 방', '가'], { rowCount: 40 }));
+  context.model.holdSync(false);
+  const next = await step(context, id => rows(id, ['다'], { firstRow: 3, rowCount: 40, nextRow: 4 }));
+  assert.deepEqual(next.params, { offset: 3, limit: 20 });
+});
+
+test('a read error keeps the synced rooms and clears itself on the next good read', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가', '나'], { rowCount: 2, nextRow: 2 }));
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.chats.length, 2);
+  assert.equal(context.model.state.error, 'AX_TIMEOUT');
+  await step(context, id => rows(id, ['가'], { rowCount: 2 }));
+  assert.equal(context.model.state.chats.length, 2);
+  assert.equal(context.model.state.error, null);
+});
+
+test('a failed page is tried again from the same row', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가'], { rowCount: 2, nextRow: 1 }));
+  await step(context, id => failure(id, 'KAKAO_FULL_SCREEN'));
+  assert.deepEqual(context.timers.delays(), [2000]);
+  const retry = await step(context, id => rows(id, ['나'], { firstRow: 1, rowCount: 2, nextRow: 2 }));
+  assert.deepEqual(retry.params, { offset: 1, limit: 20 });
+});
+
+test('an open room holds the sync and leaving it continues from the same row', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가'], { rowCount: 3, nextRow: 1 }));
+  context.model.holdSync(true);
+  const held = await step(context, id => rows(id, ['가'], { rowCount: 3 }));
+  assert.equal(held.command, 'getVisibleChats');
+  context.model.holdSync(false);
+  assert.deepEqual(context.timers.delays(), [0]);
+  const resumed = await step(context, id => rows(id, ['나', '다'], { firstRow: 1, rowCount: 3, nextRow: 3 }));
+  assert.deepEqual(resumed.params, { offset: 1, limit: 20 });
+});
+
+test('hiding the panel mid-sync reads the top once so the host puts KakaoTalk\'s list back', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가'], { rowCount: 3, nextRow: 1 }));
+  context.model.setActive(false);
+  assert.equal(commands(context.port).at(-1), 'getVisibleChats');
+  assert.deepEqual(context.timers.delays(), []);
+  context.port.receive(rows(context.port.sent.at(-1).id, ['가'], { rowCount: 3 }));
+  await settle();
+  assert.deepEqual(context.timers.delays(), []);
+});
+
+test('refresh starts the sync again from the top', async () => {
+  const context = await connectSync();
+  await step(context, id => rows(id, ['가'], { rowCount: 1, nextRow: 1 }));
+  const refreshing = context.model.refresh();
+  await settle();
+  const request = context.port.sent.at(-1);
+  assert.deepEqual(request.params, { offset: 0, limit: 16 });
+  context.port.receive(rows(request.id, ['나'], { rowCount: 1, nextRow: 1 }));
+  await refreshing;
+  assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['나']);
+  assert.equal(context.model.state.synced, true);
 });

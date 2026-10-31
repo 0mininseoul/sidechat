@@ -19,8 +19,8 @@ test('room commands send their params in the versioned envelope', async () => {
   const port = portFixture();
   const bridge = new NativeBridge({ connectNative: () => port });
   bridge.connect();
-  const pending = bridge.request('openRoom', { chatId: 'visible-s-0', title: '합성' });
-  assert.deepEqual(port.sent, [{ version: 1, id: 'sidechat-1', command: 'openRoom', params: { chatId: 'visible-s-0', title: '합성' } }]);
+  const pending = bridge.request('openRoom', { chatId: 'visible-s-0', title: '합성', preview: null, time: null });
+  assert.deepEqual(port.sent, [{ version: 1, id: 'sidechat-1', command: 'openRoom', params: { chatId: 'visible-s-0', title: '합성', preview: null, time: null } }]);
   bridge.disconnect();
   await assert.rejects(pending, { code: 'DISCONNECTED' });
 });

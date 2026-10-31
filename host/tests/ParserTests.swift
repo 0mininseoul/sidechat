@@ -209,8 +209,8 @@ import Darwin
         let responseData = response["data"] as! [String: Any]
         check((responseData["chats"] as! [[String: Any]]).count < 50, "aggregate rows reduced")
         var burst = RequestBudget()
-        check((0..<180).allSatisfy { burst.allow(at: TimeInterval($0) * 0.1) }, "180 requests allowed within a minute")
-        check(!burst.allow(at: 18.5), "181st request within a minute rejected")
+        check((0..<600).allSatisfy { burst.allow(at: TimeInterval($0) * 0.05) }, "600 requests allowed within a minute")
+        check(!burst.allow(at: 30.5), "601st request within a minute rejected")
         check(burst.allow(at: 60.05), "budget frees up once the oldest request is a minute old")
         var polling = RequestBudget()
         check((0..<1800).allSatisfy { polling.allow(at: TimeInterval($0) * 2) }, "two-second polling runs for an hour")
@@ -218,6 +218,7 @@ import Darwin
         try ImageCropTests.run()
         try LinkPreviewTests.run()
         try RoomTests.run()
+        try ChatListTests.run()
         try RoomJSONTests.run()
         try ListToleranceTests.run()
         try CaptureTests.run()

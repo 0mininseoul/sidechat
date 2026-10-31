@@ -57,16 +57,16 @@ enum RoomTests {
         let images = json["images"] as? [[String: Any]] ?? []
         ParserTests.check(images.count == 3 && images[1]["x"] as? Int == 128 && images[1]["y"] as? Int == 0 && images[2]["y"] as? Int == 128 && json["imageId"] as? String == "a", "bundle images carry their offsets in the box")
 
-        do { _ = try resolveOpenTarget([Chat(id: "visible-s-0", title: "합성", preview: nil, time: nil, unreadCount: nil, isSelf: false)], chatId: "visible-s-0", title: "다른 방"); check(false, "title change refused") }
-        catch let error as HostError { check(error.code == "ROOM_CHANGED", "title change refused") }
-        let twins = [Chat(id: "visible-s-0", title: "같은 이름", preview: nil, time: nil, unreadCount: nil, isSelf: false),
-                     Chat(id: "visible-s-1", title: "같은 이름", preview: nil, time: nil, unreadCount: nil, isSelf: false)]
-        do { _ = try resolveOpenTarget(twins, chatId: "visible-s-1", title: "같은 이름"); check(false, "duplicate names refused") }
-        catch let error as HostError { check(error.code == "ROOM_AMBIGUOUS", "duplicate names refused") }
-        do { _ = try resolveOpenTarget(twins, chatId: "visible-s-9", title: "같은 이름"); check(false, "missing row refused") }
-        catch let error as HostError { check(error.code == "ROOM_CHANGED", "missing row refused") }
-        let single = [Chat(id: "visible-s-0", title: "하나", preview: nil, time: nil, unreadCount: 3, isSelf: false)]
-        check((try? resolveOpenTarget(single, chatId: "visible-s-0", title: "하나")) == 0, "matching row resolves")
+        let twins = [Chat(id: "visible-s-0", title: "같은 이름", preview: "하나", time: "오후 2:00", unreadCount: nil, isSelf: false),
+                     Chat(id: "visible-s-1", title: "같은 이름", preview: "둘", time: "오후 2:00", unreadCount: nil, isSelf: false, row: 1)]
+        check(try roomRows(title: "같은 이름", preview: "둘", time: "오후 2:00", in: twins).exact?.row == 1, "same-named rooms are told apart by preview")
+        let changed = try roomRows(title: "같은 이름", preview: "셋", time: "오후 3:00", in: twins)
+        check(changed.exact == nil && changed.named.count == 2, "a changed room is only known by name")
+        let empty = try roomRows(title: "다른 이름", preview: nil, time: nil, in: twins)
+        check(empty.exact == nil && empty.named.isEmpty, "a room not on this screen is not found")
+        let clones = [twins[0], Chat(id: "visible-s-1", title: "같은 이름", preview: "하나", time: "오후 2:00", unreadCount: nil, isSelf: false, row: 1)]
+        do { _ = try roomRows(title: "같은 이름", preview: "하나", time: "오후 2:00", in: clones); check(false, "rows that look identical are refused") }
+        catch let error as HostError { check(error.code == "ROOM_AMBIGUOUS", "rows that look identical are refused") }
 
         check(safeToPressReturn(focusedRole: "AXTable", inListWindow: true), "Return allowed on the list")
         check(!safeToPressReturn(focusedRole: "AXTextArea", inListWindow: false), "Return refused on a room input")

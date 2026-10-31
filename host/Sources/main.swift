@@ -19,11 +19,14 @@ var budget = RequestBudget()
 let linkFetcher = LinkPreviewFetcher()
 let linkQueue = DispatchQueue(label: "sidechat.link-preview", attributes: .concurrent)
 let backgroundWork = DispatchGroup()
-let rooms = RoomSession()
+let chatList = ChatListWalker()
+let rooms = RoomSession(chatList: chatList)
 let listReader = DeadlineReader<ChatSnapshot>()
-// Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read.
+// Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read,
+// and puts the chat list back at its top.
 func finish(_ code: Int32) -> Never {
     rooms.closeAll()
+    chatList.putBack()
     exit(code)
 }
 while true {
@@ -47,7 +50,16 @@ while true {
                 guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { finish(74) }
             case "getVisibleChats":
                 let response: [String: Any]
-                switch listReader.run(timeout: 3, { try KakaoVisibleReader().snapshot(sessionID: sessionID) }) {
+                switch listReader.run(timeout: 3, { try chatList.top(sessionID: sessionID) }) {
+                case .success(let snapshot): response = boundedListResponse(id: request.id, snapshot: snapshot)
+                case .failure(let error): response = errorResponse(error, id: request.id)
+                }
+                guard transport.writeResponse(response) else { finish(74) }
+            case "getChatPage":
+                let offset = wholeNumber(request.params["offset"]) ?? 0
+                let limit = wholeNumber(request.params["limit"]) ?? maximumPageRooms
+                let response: [String: Any]
+                switch listReader.run(timeout: 5, { try chatList.page(offset: offset, limit: limit, sessionID: sessionID) }) {
                 case .success(let snapshot): response = boundedListResponse(id: request.id, snapshot: snapshot)
                 case .failure(let error): response = errorResponse(error, id: request.id)
                 }
@@ -70,7 +82,7 @@ while true {
                     let p = request.params
                     let data: [String: Any]
                     switch request.command {
-                    case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, sessionID: sessionID)
+                    case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, preview: p["preview"] as? String, time: p["time"] as? String, sessionID: sessionID)
                     case "getRoomMessages": data = try rooms.read(token: p["roomToken"] as! String, position: p["position"] as! String)
                     case "getRoomImage": data = try rooms.image(token: p["roomToken"] as! String, imageId: p["imageId"] as! String)
                     case "getRoomDate": data = try rooms.date(token: p["roomToken"] as! String, itemId: p["itemId"] as! String)

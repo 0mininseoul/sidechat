@@ -37,9 +37,10 @@ function setup() {
   const adapter = fakeAdapter();
   const timers = fakeTimers();
   const intervals = [];
-  const listModel = { setListInterval: ms => intervals.push(ms) };
+  const holds = [];
+  const listModel = { setListInterval: ms => intervals.push(ms), holdSync: held => holds.push(held) };
   const room = new RoomModel({ adapter, listModel, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
-  return { adapter, timers, intervals, room };
+  return { adapter, timers, intervals, holds, room };
 }
 const names = adapter => adapter.calls.map(call => call[0]);
 const chatA = { id: 'visible-s-0', title: '합성 A', unreadCount: 0 };
@@ -267,4 +268,12 @@ test('asking for the Screen Recording settings opens them once and shows what to
   await room.openCaptureSettings();
   assert.equal(names(adapter).filter(name => name === 'openCaptureSettings').length, 1);
   assert.equal(room.state.captureHelp, true);
+});
+
+test('an open room holds the list sync until the room closes', async () => {
+  const { holds, room } = setup();
+  await room.open(chatA);
+  assert.deepEqual(holds, [true]);
+  await room.close();
+  assert.deepEqual(holds, [true, false]);
 });

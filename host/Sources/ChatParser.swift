@@ -7,6 +7,7 @@ struct Chat: Sendable {
     let time: String?
     let unreadCount: Int?
     let isSelf: Bool
+    var row = 0
     var json: [String: Any] {
         ["id": id, "title": title, "preview": preview as Any? ?? NSNull(),
          "time": time as Any? ?? NSNull(), "unreadCount": unreadCount as Any? ?? NSNull(), "isSelf": isSelf]
@@ -14,10 +15,16 @@ struct Chat: Sendable {
 }
 struct ChatSnapshot: Sendable {
     let source: String
-    let chats: [Chat]
+    var chats: [Chat]
     let observedAt: String
+    var firstRow = 0
+    var rowCount = 0
+    var nextRow: Int?
     var json: [String: Any] {
-        ["source": source, "chats": chats.map(\.json), "observedAt": observedAt, "partial": true]
+        var fields: [String: Any] = ["source": source, "chats": chats.map(\.json), "observedAt": observedAt, "partial": true,
+                                     "firstRow": firstRow, "rowCount": rowCount]
+        if let nextRow { fields["nextRow"] = nextRow }
+        return fields
     }
 }
 struct ChatNode: Sendable {
@@ -57,7 +64,7 @@ func rowReadPolicy(role: String, mode: VisibleListMode) throws -> RowReadPolicy 
         return RowReadPolicy(identifier: true, description: true, value: true)
     }
     switch role {
-    case "AXRow", "AXCell", "AXScrollArea": return RowReadPolicy(identifier: false, description: false, value: false)
+    case "AXRow", "AXCell", "AXScrollArea", "AXUnknown": return RowReadPolicy(identifier: false, description: false, value: false)
     case "AXButton", "AXImage": return RowReadPolicy(identifier: false, description: true, value: false)
     case "AXStaticText", "AXTextArea": return RowReadPolicy(identifier: false, description: false, value: true)
     default: throw HostError.structure
@@ -129,7 +136,7 @@ private func structuralTime(_ value: String) -> Bool {
     func matches(_ pattern: String) -> Bool { value.range(of: "\\A(?:" + pattern + ")\\z", options: .regularExpression) != nil }
     if matches("(?:오전|오후) ?(?:[1-9]|1[0-2]):[0-5][0-9]|(?:[1-9]|1[0-2]):[0-5][0-9] [AP]M|(?:[0-9]|[01][0-9]|2[0-3]):[0-5][0-9]|오늘|어제|Today|Yesterday") { return true }
     let patterns = [
-        "([0-9]{4})[./-]([0-9]{1,2})[./-]([0-9]{1,2})\\.?",
+        "([0-9]{4})[./-] ?([0-9]{1,2})[./-] ?([0-9]{1,2})\\.?",
         "([0-9]{1,2})월 ([0-9]{1,2})일",
         "([0-9]{1,2})[./]([0-9]{1,2})\\.?"
     ]
@@ -164,7 +171,7 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
         func validate(_ node: ChatNode, depth: Int) throws {
             visited += 1
             guard visited <= 40, depth <= 4, node.children.count <= 30,
-                  ["AXRow", "AXCell", "AXButton", "AXStaticText", "AXImage", "AXScrollArea", "AXTextArea"].contains(node.role),
+                  ["AXRow", "AXCell", "AXButton", "AXStaticText", "AXImage", "AXScrollArea", "AXTextArea", "AXUnknown"].contains(node.role),
                   node.identifier.utf8.count <= 32_768, node.label.utf8.count <= 32_768,
                   (node.value?.utf8.count ?? 0) <= 32_768 else { throw HostError.structure }
             for child in node.children { try validate(child, depth: depth + 1) }
@@ -180,7 +187,9 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
         guard container.value == nil, container.children.count <= 1 else { throw HostError.structure }
         let preview: String?
         if let area = container.children.first {
-            guard area.role == "AXTextArea", area.children.isEmpty, let value = area.value else { throw HostError.structure }
+            // An emoticon inside the preview text shows up as an element of its own.
+            guard area.role == "AXTextArea", area.children.allSatisfy({ $0.role == "AXUnknown" && $0.children.isEmpty }),
+                  let value = area.value else { throw HostError.structure }
             preview = cappedUTF16(value, limit: 4_000)
         } else { preview = nil }
         var before: [String] = []
@@ -206,8 +215,9 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
             // Both ordinary group and open-chat rows expose this numeric slot.
             // Discard it without inferring participants, unread, or identity.
             if before.count == 3 { guard exactDigits(before[1]) else { throw HostError.structure } }
-            guard let last = before.last, structuralTime(last) else { throw HostError.structure }
-            time = last
+            // A room nobody has written in yet has an empty time.
+            guard let last = before.last, last.isEmpty || structuralTime(last) else { throw HostError.structure }
+            time = last.isEmpty ? nil : last
         }
         let unread: Int?
         if let rawUnread = after.first {
@@ -288,30 +298,32 @@ func mockSnapshot() -> ChatSnapshot {
         Chat(id: "mock-1", title: "프로젝트 샘플", preview: "좋아요. 내일 이어서 정리해요.", time: "오후 2:42", unreadCount: 2, isSelf: false),
         Chat(id: "mock-2", title: "나에게 메모", preview: "이번 주에 읽을 책 목록 적어두기", time: "오후 1:18", unreadCount: 0, isSelf: true),
         Chat(id: "mock-3", title: "주말 산책", preview: "토요일 아침에 공원에서 만나요.", time: "오전 10:30", unreadCount: 1, isSelf: false)
-    ], observedAt: ISO8601DateFormatter().string(from: Date()))
+    ], observedAt: ISO8601DateFormatter().string(from: Date()), rowCount: 3)
 }
 
 func boundedListResponse(id: String, snapshot: ChatSnapshot) -> [String: Any] {
-    var chats = snapshot.chats
+    var bounded = snapshot
     while true {
-        let candidate = successResponse(id: id, data: ChatSnapshot(source: snapshot.source, chats: chats, observedAt: snapshot.observedAt).json)
+        let candidate = successResponse(id: id, data: bounded.json)
         if let data = try? JSONSerialization.data(withJSONObject: candidate), data.count <= maximumListResponseBytes { return candidate }
-        guard !chats.isEmpty else { return errorResponse(.responseLarge, id: id) }
-        chats.removeLast()
+        guard let dropped = bounded.chats.popLast() else { return errorResponse(.responseLarge, id: id) }
+        // The next page starts with the room that did not fit.
+        if bounded.nextRow != nil { bounded.nextRow = dropped.row }
     }
 }
 
-// Parses each visible row on its own so one unrecognized row does not hide the others. Ids keep the
-// row's visible position (the host maps an id back to its row when opening a room). Fails only when
-// no row is readable at all.
-func parseRowsSkippingUnknown(_ rows: [ChatNode], sessionID: String, mode: VisibleListMode) throws -> [Chat] {
+// Parses each visible row on its own so one unrecognized row does not hide the others. Ids end with the
+// row's place in KakaoTalk's list (the host starts there when opening a room). Fails only when no row is
+// readable at all.
+func parseRowsSkippingUnknown(_ rows: [ChatNode], sessionID: String, mode: VisibleListMode, rowNumbers: [Int]? = nil) throws -> [Chat] {
     var chats: [Chat] = []
-    for (index, row) in rows.enumerated() {
+    for (position, row) in rows.enumerated() {
+        let index = rowNumbers?[position] ?? position
         let parsed = mode == .semantic ? try? parseVisibleRows([row], sessionID: sessionID)
                                        : try? parseStructuralVisibleRows([row], sessionID: sessionID)
         guard let chat = parsed?.first else { continue }
         chats.append(Chat(id: "visible-\(sessionID)-\(index)", title: chat.title, preview: chat.preview,
-                          time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf))
+                          time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf, row: index))
     }
     if !rows.isEmpty && chats.isEmpty { throw HostError.structure }
     return chats

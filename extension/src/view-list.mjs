@@ -1,3 +1,5 @@
+import { findRooms } from './chat-index.mjs';
+
 // Chat list rows. Text is always set through textContent; nothing from a chat is parsed as HTML.
 export function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -8,10 +10,16 @@ export function element(tag, className, text) {
 
 const titleOf = chat => chat.title.trim() ? chat.title : '이름 정보 없음';
 
-export function renderList(container, chats, { query = '', onOpen }) {
+// The list can hold thousands of rooms and is drawn again on every read, so only its first rows are built.
+const drawn = new WeakMap();
+
+export function renderList(container, chats, { query = '', limit = Infinity, onOpen }) {
+  const found = findRooms(chats, query);
+  const shown = found.slice(0, limit);
+  const signature = JSON.stringify(shown);
+  if (drawn.get(container) === signature) return found.length;
+  drawn.set(container, signature);
   const focusedId = document.activeElement?.closest?.('.row')?.dataset.chatId;
-  const needle = query.trim();
-  const shown = chats.filter(chat => !needle || chat.title.includes(needle));
   container.replaceChildren(...shown.map(chat => {
     const row = element('button', `row${chat.unreadCount ? ' unread' : ''}`);
     row.type = 'button';
@@ -31,5 +39,5 @@ export function renderList(container, chats, { query = '', onOpen }) {
     return row;
   }));
   if (focusedId) container.querySelector(`[data-chat-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
-  return shown.length;
+  return found.length;
 }

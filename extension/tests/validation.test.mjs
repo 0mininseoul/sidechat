@@ -6,7 +6,7 @@ const request = { id: 'request-1', command: 'getVisibleChats' };
 const makeList = () => ({
   version: 1, id: 'request-1', ok: true,
   data: {
-    source: 'kakao-visible', observedAt: '2026-10-27T11:00:00Z', partial: true,
+    source: 'kakao-visible', observedAt: '2026-10-27T11:00:00Z', partial: true, firstRow: 0, rowCount: 1,
     chats: [{ id: 'visible-1', title: '<b>합성 테스트</b>', preview: null, time: null, unreadCount: null, isSelf: false }],
   },
 });
@@ -30,6 +30,9 @@ for (const [name, mutate] of [
   ['oversized previews', response => { response.data.chats[0].preview = 'x'.repeat(4001); }],
   ['non-ISO observation times', response => { response.data.observedAt = 'yesterday'; }],
   ['unexpected envelope keys', response => { response.rawPayload = 'private'; }],
+  ['a missing row position', response => { delete response.data.firstRow; }],
+  ['a negative row position', response => { response.data.firstRow = -1; }],
+  ['a missing row count', response => { delete response.data.rowCount; }],
   ['more than 100 rooms', response => { response.data.chats = Array.from({ length: 101 }, (_, index) => ({ ...response.data.chats[0], id: `visible-${index}` })); }],
 ]) {
   test(`rejects ${name}`, () => {
@@ -38,6 +41,14 @@ for (const [name, mutate] of [
     assert.throws(() => validateResponse(response, request), { code: 'INVALID_RESPONSE' });
   });
 }
+
+test('a chat page says where the next page starts', () => {
+  const pageRequest = { id: 'request-1', command: 'getChatPage' };
+  const page = makeList();
+  page.data.nextRow = 1;
+  assert.equal(validateResponse(page, pageRequest).data.nextRow, 1);
+  assert.throws(() => validateResponse(makeList(), pageRequest), { code: 'INVALID_RESPONSE' });
+});
 
 test('rejects unknown commands even when the response looks successful', () => {
   assert.throws(() => validateResponse(makeList(), { id: 'request-1', command: 'deleteMessage' }), { code: 'UNSUPPORTED_COMMAND' });

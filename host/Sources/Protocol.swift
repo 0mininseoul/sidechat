@@ -5,17 +5,19 @@ let maximumFrameBytes = 29_360_128
 let maximumSmallRequestBytes = 65_536
 let maximumResponseBytes = 1_048_576
 let maximumListResponseBytes = 65_536
-let maximumRequests = 180
+let maximumRequests = 600
+let maximumPageRooms = 20
 let largeFrameSeconds: UInt64 = 10
 
 let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
+let listCommands = ["getChatPage"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that never touch KakaoTalk and take no params.
 let utilityCommands = ["openCaptureSettings"]
-let writeCommands: Set<String> = ["openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
+let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -99,11 +101,20 @@ private func isText(_ value: Any?, max: Int, allowEmpty: Bool = true) -> Bool {
     return count <= max && (allowEmpty || count > 0)
 }
 
+func wholeNumber(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) == CFNumberGetTypeID(), !CFNumberIsFloatType(number) else { return nil }
+    return number.intValue
+}
+
 func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
     func keys(_ expected: Set<String>) -> Bool { Set(params.keys) == expected }
     switch command {
+    case "getChatPage":
+        guard keys(["offset", "limit"]), let offset = wholeNumber(params["offset"]), let limit = wholeNumber(params["limit"]) else { return false }
+        return offset >= 0 && (1...maximumPageRooms).contains(limit)
     case "openRoom":
-        return keys(["chatId", "title"]) && isText(params["chatId"], max: 128, allowEmpty: false) && isText(params["title"], max: 500, allowEmpty: false)
+        return keys(["chatId", "title", "preview", "time"]) && isText(params["chatId"], max: 128, allowEmpty: false) && isText(params["title"], max: 500, allowEmpty: false)
+            && (params["preview"] is NSNull || isText(params["preview"], max: 4_000)) && (params["time"] is NSNull || isText(params["time"], max: 100))
     case "getRoomMessages":
         return keys(["roomToken", "position"]) && isIdentifier(params["roomToken"]) && ["bottom", "older"].contains(params["position"] as? String ?? "")
     case "getRoomImage":
@@ -158,11 +169,11 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String, (baseCommands + roomCommands + utilityCommands).contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
     let params = fields["params"] as? [String: Any]
-    guard roomCommands.contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
+    guard (listCommands + roomCommands).contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
     guard command == "stagePhoto" || bytes.count <= maximumSmallRequestBytes else { throw RequestFailure(error: .requestLarge, id: id) }
     guard params.map({ paramsValid(command, $0) }) ?? true else { throw RequestFailure(error: .request, id: id) }
     return Request(id: id, command: command, params: params ?? [:])
