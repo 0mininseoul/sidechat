@@ -46,6 +46,11 @@ while true {
             case "openCaptureSettings":
                 openCaptureSettings()
                 guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }
+            case "getWallpaper":
+                let response: [String: Any]
+                do { response = successResponse(id: request.id, data: try currentWallpaper()) }
+                catch { response = errorResponse(.wallpaperUnavailable, id: request.id) }
+                guard transport.writeResponse(response) else { finish(74) }
             case "getMockChats":
                 guard transport.writeResponse(boundedListResponse(id: request.id, snapshot: mockSnapshot())) else { finish(74) }
             case "getVisibleChats":

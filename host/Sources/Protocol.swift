@@ -14,10 +14,10 @@ let listCommands = ["getChatPage"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that never touch KakaoTalk and take no params.
-let utilityCommands = ["openCaptureSettings"]
+let utilityCommands = ["openCaptureSettings", "getWallpaper"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper"]
 let requestWindowSeconds: TimeInterval = 60
 
 // Caps the request rate instead of the session total, so an open panel can keep
@@ -56,6 +56,7 @@ struct HostError: Error {
     static let linkBlocked = HostError(code: "LINK_BLOCKED", message: "The link address is not allowed.")
     static let linkSkipped = HostError(code: "LINK_SKIPPED", message: "The link looks single-use and was not fetched.")
     static let linkFailed = HostError(code: "LINK_FAILED", message: "The link preview could not be fetched.")
+    static let wallpaperUnavailable = HostError(code: "WALLPAPER_UNAVAILABLE", message: "The desktop picture could not be read.")
     static let photoInvalid = HostError(code: "PHOTO_INVALID", message: "The photo is not supported.")
     static let photoTooLarge = HostError(code: "PHOTO_TOO_LARGE", message: "The photo is too large.")
     static let sendBusy = HostError(code: "SEND_BUSY", message: "Another send is still in progress.")

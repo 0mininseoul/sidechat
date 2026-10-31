@@ -24,5 +24,6 @@ export function createKakaoAdapter(bridge) {
     sendPhotos: (roomToken, stageIds) => bridge.request('sendPhotos', { roomToken, stageIds, requestId: nextRequestId() }),
     closeRoom: (roomToken, draft) => bridge.request('closeRoom', { roomToken, draft }),
     openCaptureSettings: () => bridge.request('openCaptureSettings'),
+    getWallpaper: () => bridge.request('getWallpaper'),
   };
 }

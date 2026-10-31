@@ -21,6 +21,7 @@ const cases = {
   sendPhotos: [{ status: 'unconfirmed' }, { status: 'draftChanged' }],
   closeRoom: [{ closed: true }, { closed: true, extra: 1 }],
   openCaptureSettings: [{ opened: true }, { opened: false }],
+  getWallpaper: [image, { ...image, mime: 'image/png' }],
 };
 
 test('every room command accepts its valid shape and rejects a wrong one', () => {
@@ -34,6 +35,7 @@ test('responses over the per-command limit are rejected', () => {
   assert.equal(responseLimit('getVisibleChats'), 65536);
   assert.equal(responseLimit('getRoomMessages'), 262144);
   assert.equal(responseLimit('getRoomImage'), 921600);
+  assert.equal(responseLimit('getWallpaper'), 262144);
   assert.equal(responseLimit('getLinkPreview'), 460800);
   bad('getRoomImage', { ...image, base64: 'A'.repeat(921600) });
   bad('getRoomMessages', { messages: Array.from({ length: 30 }, () => ({ ...message, text: '가'.repeat(9000) })), atStart: false, observedAt: '2026-10-30T01:00:00Z' });
@@ -48,7 +50,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 15);
+  assert.equal(COMMANDS.length, 16);
   assert.doesNotThrow(() => validateParams('hello', undefined));
   assert.doesNotThrow(() => validateParams('getChatPage', { offset: 36, limit: 20 }));
   for (const params of [undefined, { offset: -1, limit: 20 }, { offset: 0, limit: 0 }, { offset: 0, limit: 21 }, { offset: 1.5, limit: 20 }, { offset: 0 }]) {
@@ -77,5 +79,7 @@ test('a photo bundle carries each image with its place in the bundle', () => {
 
 test('opening the Screen Recording settings takes no params', () => {
   assert.doesNotThrow(() => validateParams('openCaptureSettings'));
+  assert.doesNotThrow(() => validateParams('getWallpaper'));
+  assert.throws(() => validateParams('getWallpaper', { screen: 1 }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateParams('openCaptureSettings', { pane: 'x' }), { code: 'INVALID_REQUEST' });
 });

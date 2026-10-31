@@ -18,10 +18,6 @@ final class RoomSession {
         return (application, KakaoApp.element(application))
     }
 
-    private func isAlive(_ window: AXUIElement, in app: AXUIElement) -> Bool {
-        KakaoApp.windows(app).contains { CFEqual($0, window) }
-    }
-
     private func input(of window: AXUIElement) -> AXUIElement? {
         let areas = KakaoApp.children(window).filter { KakaoApp.role($0) == kAXScrollAreaRole }
         let inputs = areas.compactMap { area in KakaoApp.children(area).first { KakaoApp.role($0) == kAXTextAreaRole } }
@@ -90,9 +86,9 @@ final class RoomSession {
     // Captures one element of a room window (photo or date pill). A loaded element outside the viewport is not
     // drawn, so the scroll bar centres it first (AXScrollToVisible does not move KakaoTalk's table) and returns after.
     private func capturedElement(token: String, id: String, inset: CGFloat) throws -> CGImage {
-        let (application, app) = try app()
+        let (application, _) = try app()
         let (window, element) = try element(token: token, id: id)
-        guard isAlive(window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
               let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
         var scrolled = false
@@ -128,9 +124,9 @@ final class RoomSession {
     }
 
     func show(token: String, itemId: String) throws -> [String: Any] {
-        let (application, app) = try app()
+        let (application, _) = try app()
         let (window, element) = try element(token: token, id: itemId)
-        guard isAlive(window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
         showInKakao(window: window, element: element, pid: application.processIdentifier)
         return ["shown": true]
     }
@@ -243,10 +239,8 @@ final class RoomSession {
 
     func window(token: String) throws -> AXUIElement {
         let entry = try registry.entry(token)
-        let (_, app) = try app()
-        // A full-screen front window hides every KakaoTalk window from accessibility; the room is kept for later.
-        if KakaoApp.windows(app).isEmpty && KakaoApp.frontmostIsFullScreen() { throw HostError.fullScreen }
-        guard isAlive(entry.window, in: app) else { forget(token); throw HostError.roomUnavailable }
+        _ = try app()
+        guard !KakaoApp.isGone(entry.window) else { forget(token); throw HostError.roomUnavailable }
         return entry.window
     }
 
@@ -331,9 +325,9 @@ final class RoomSession {
 
     func close(token: String, draft: String) throws -> [String: Any] {
         let entry = try registry.entry(token)
-        let (_, app) = try app()
+        _ = try app()
         defer { forget(token) }
-        guard isAlive(entry.window, in: app) else { return ["closed": true] }
+        guard !KakaoApp.isGone(entry.window) else { return ["closed": true] }
         try guardian.run {
             if let field = input(of: entry.window), (KakaoApp.string(field, kAXValueAttribute) ?? "") != draft {
                 _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)

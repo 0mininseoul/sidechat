@@ -3,7 +3,7 @@ export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
-const UTILITY_COMMANDS = ['openCaptureSettings'];
+const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper'];
 export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
@@ -14,7 +14,7 @@ export const MAX_PAGE_ROOMS = 20;
 export const MAX_TEXT = 10000;
 export const MAX_SMALL_REQUEST = 65536;
 export const MAX_PHOTO_REQUEST = 29360128;
-const LIMITS = { getRoomMessages: 262144, getRoomImage: 921600, getLinkPreview: 460800 };
+const LIMITS = { getRoomMessages: 262144, getRoomImage: 921600, getLinkPreview: 460800, getWallpaper: 262144 };
 
 export class BridgeError extends Error {
   constructor(code) {
@@ -113,6 +113,7 @@ const DATA = {
   sendPhotos: d => objectWithKeys(d, ['status']) && ['sent', 'unconfirmed'].includes(d.status),
   closeRoom: d => objectWithKeys(d, ['closed']) && d.closed === true,
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
+  getWallpaper: isImage,
 };
 
 function validateHello(data) {

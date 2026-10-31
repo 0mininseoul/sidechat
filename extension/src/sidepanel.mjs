@@ -7,6 +7,7 @@ import { shouldSend } from './compose.mjs';
 import { renderList } from './view-list.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
+import { backdropPlacement, panelOrigin, pictureFrom, readSavedPicture, savePicture } from './backdrop.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
@@ -30,7 +31,7 @@ const errors = {
   KAKAO_NOT_RUNNING: '실행 중인 카카오톡을 찾지 못했어요.',
   KAKAO_AMBIGUOUS: '카카오톡을 하나로 확인할 수 없어 멈췄어요.',
   WINDOW_UNAVAILABLE: '카카오톡 채팅 목록 창이 보이지 않아요. 창이 닫혀 있거나 최소화돼 있는지 확인해 주세요.',
-  KAKAO_FULL_SCREEN: 'Aside가 전체 화면이라 카카오톡 창을 읽을 수 없어요. 전체 화면을 끄면 다시 이어서 보여 줘요.',
+  KAKAO_FULL_SCREEN: '전체 화면에서 카카오톡 창을 찾지 못했어요. 카카오톡 창이 열려 있는지 확인해 주세요.',
   LIST_UNAVAILABLE: '카카오톡 창에서 채팅 목록을 찾지 못했어요.',
   STRUCTURE_UNEXPECTED: '카카오톡 화면 구조를 확인할 수 없어 멈췄어요.',
   AX_TIMEOUT: '카카오톡 화면을 읽는 시간이 초과됐어요.',
@@ -224,12 +225,40 @@ void prepareSidePanelOpener(chromeApi).then(open => {
   $('open-sidepanel').hidden = false;
   $('open-sidepanel').addEventListener('click', () => void open());
 });
+let picture = readSavedPicture(localStorage);
+let pictureAsked = false;
+function placePicture() {
+  if (!picture) return;
+  const spot = backdropPlacement(picture, screen, panelOrigin(window));
+  const image = $('backdrop-image');
+  image.style.backgroundImage = `url("${picture.url}")`;
+  for (const [name, value] of Object.entries({ width: spot.width, height: spot.height, x: spot.x, y: spot.y })) image.style.setProperty(`--picture-${name}`, `${value}px`);
+  image.classList.add('ready');
+}
+// Each desktop can have its own picture, so it is asked for again whenever the panel comes back.
+async function refreshPicture() {
+  if (pictureAsked || model.state.connection !== 'connected' || !model.state.capabilities.includes('getWallpaper')) return;
+  pictureAsked = true;
+  try {
+    picture = pictureFrom(await kakao.getWallpaper());
+    savePicture(localStorage, picture);
+    placePicture();
+  } catch { /* The panel keeps the picture it has. */ }
+}
+placePicture();
+window.addEventListener('resize', placePicture);
 document.addEventListener('visibilitychange', () => {
   const visible = document.visibilityState === 'visible';
   model.setActive(visible);
   room.setActive(visible);
+  if (visible) { pictureAsked = false; placePicture(); void refreshPicture(); }
 });
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
-model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
+model.subscribe(state => {
+  renderListView(state);
+  if ($('panel').classList.contains('is-room')) renderRoom(room.state);
+  if (state.connection !== 'connected') pictureAsked = false;
+  void refreshPicture();
+});
 room.subscribe(renderRoom);
 renderListView(model.state);

@@ -1,5 +1,5 @@
-/* Sidechat side panel, after mockup v4. The page itself is transparent so the browser's glass panel
-   (Aside's sidebar) shows through, as in its own AI chat; surfaces on top are frosted and translucent. */
+/* Sidechat side panel, after mockup v4. The browser paints an opaque page behind an extension's panel, so the glass of
+   Aside's own AI chat is rebuilt from the desktop picture (backdrop.mjs); surfaces on top are frosted and translucent. */
 :root {
   color-scheme: light;
   --text: #1d1d1f; --text-2: #6e6e73; --text-3: #a1a1a6;
@@ -7,6 +7,7 @@
   --composer: rgba(255,255,255,.72); --composer-edge: rgba(0,0,0,.07); --composer-shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 18px rgba(0,0,0,.05);
   --ring: rgba(0,0,0,.16); --bubble: rgba(255,255,255,.72); --card: rgba(255,255,255,.72); --card-edge: rgba(0,0,0,.08);
   --frost: blur(18px) saturate(1.5); --veil: rgba(255,255,255,.55);
+  --glass: #f1f1f3; --glass-veil: rgba(255,255,255,.7);
   --accent: #2f7cf6; --accent-ink: #fff; --unread: #e8a400; --send: #1d1d1f; --send-ink: #fff;
   --send-off: rgba(0,0,0,.09); --send-off-ink: #a1a1a6; --ok: #30b45a; --danger: #d23b2f; --skeleton: rgba(0,0,0,.06);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
@@ -20,12 +21,13 @@
     --composer: rgba(58,58,62,.62); --composer-edge: rgba(255,255,255,.08); --composer-shadow: 0 1px 2px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.25);
     --ring: rgba(255,255,255,.22); --bubble: rgba(255,255,255,.1); --card: rgba(255,255,255,.08); --card-edge: rgba(255,255,255,.08);
     --veil: rgba(30,30,32,.5);
+    --glass: #1c1c1e; --glass-veil: rgba(20,20,22,.68);
     --accent: #4c8dff; --unread: #f2b630; --send: #f5f5f7; --send-ink: #1d1d1f; --send-off: rgba(255,255,255,.1); --send-off-ink: #6e6e73;
     --danger: #ff6b5e; --skeleton: rgba(255,255,255,.07);
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; background: transparent; }
+html, body { height: 100%; margin: 0; }
 body { color: var(--text); font-size: 14px; overflow: hidden; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -35,6 +37,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--glass); }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: var(--glass-veil); }
+/* Larger than the panel, so the blur does not fade out at the edges. */
+.backdrop-image {
+  position: absolute; inset: -60px; background-repeat: no-repeat; filter: blur(28px) saturate(1.6);
+  background-size: var(--picture-width) var(--picture-height);
+  background-position: calc(var(--picture-x) + 60px) calc(var(--picture-y) + 60px);
+  opacity: 0; transition: opacity .3s ease;
+}
+.backdrop-image.ready { opacity: 1; }
 .panel { position: relative; height: 100%; overflow: hidden; }
 .view { position: absolute; inset: 0; display: flex; flex-direction: column; transition: transform .24s cubic-bezier(.2,.8,.2,1), opacity .18s ease; }
 .view-room { transform: translateX(100%); opacity: 0; }
