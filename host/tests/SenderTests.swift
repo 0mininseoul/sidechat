@@ -44,6 +44,7 @@ enum SenderTests {
         ParserTests.check(!paste(["복사하기"], enabled: true) && pressed.isEmpty && closed == 2, "a menu without paste is closed again")
 
         ParserTests.check(photoSendButton(["취소", "전송"], title: { $0 }) == "전송", "the sheet's send button is found")
+        ParserTests.check(photoSendButton(["취소", "2개 전송"], title: { $0 }) == "2개 전송", "several photos show their number on the button")
         ParserTests.check(photoSendButton(["취소", "닫기"], title: { $0 }) == nil, "cancel is never taken for send")
 
         var polls = 0

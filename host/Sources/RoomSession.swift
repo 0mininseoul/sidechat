@@ -202,10 +202,10 @@ final class RoomSession {
                           close: { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) })
     }
 
-    // KakaoTalk confirms pasted photos in a sheet on the room window. The window list leaves it out, but it is the main window.
+    // KakaoTalk confirms pasted photos in a sheet on the room window. The window list leaves it out, but it holds the focus.
     private func confirmationSheet(_ app: AXUIElement) -> AXUIElement? {
-        guard let main = KakaoApp.copy(app, kAXMainWindowAttribute).map({ $0 as! AXUIElement }), KakaoApp.role(main) == kAXSheetRole else { return nil }
-        return main
+        guard let window = KakaoApp.copy(app, kAXFocusedWindowAttribute).map({ $0 as! AXUIElement }), KakaoApp.role(window) == kAXSheetRole else { return nil }
+        return window
     }
 
     func sendPhotos(token: String, stageIds: [String]) throws -> [String: Any] {

@@ -40,7 +40,10 @@ func pressPaste<Item>(items: [Item], title: (Item) -> String?, isEnabled: (Item)
 }
 
 func photoSendButton<Button>(_ buttons: [Button], title: (Button) -> String?) -> Button? {
-    buttons.first { ["전송", "보내기", "Send"].contains(title($0) ?? "") }
+    buttons.first { button in
+        let name = title(button) ?? ""
+        return ["전송", "보내기", "Send"].contains(name) || name.hasSuffix(" 전송")
+    }
 }
 
 func whenAppears<Value>(timeout: TimeInterval, interval: TimeInterval, find: () -> Value?) -> Value? {
