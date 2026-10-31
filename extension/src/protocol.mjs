@@ -1,4 +1,5 @@
 // Native protocol v1: command list, request params and response shapes for both directions.
+export const HOST_NAME = 'com.sidechat.host';
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];

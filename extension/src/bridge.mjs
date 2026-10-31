@@ -1,4 +1,4 @@
-import { BridgeError, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, requestTimeout, validateParams, validateResponse } from './protocol.mjs';
+import { BridgeError, HOST_NAME, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, requestTimeout, validateParams, validateResponse } from './protocol.mjs';
 
 export { BridgeError, validateResponse };
 
@@ -36,7 +36,7 @@ export class NativeBridge {
     if (this.#port) this.disconnect();
     let port;
     try {
-      port = this.#connectNative('com.sidechat.host');
+      port = this.#connectNative(HOST_NAME);
       if (!port?.onMessage?.addListener || !port?.onDisconnect?.addListener || !port?.postMessage) throw new Error();
       this.#port = port;
       this.#messageListener = message => {

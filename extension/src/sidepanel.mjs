@@ -7,7 +7,7 @@ import { shouldSend } from './compose.mjs';
 import { renderList } from './view-list.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
-import { backdropPlacement, panelOrigin, pictureFrom, readSavedPicture, savePicture } from './backdrop.mjs';
+import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
@@ -226,7 +226,6 @@ void prepareSidePanelOpener(chromeApi).then(open => {
   $('open-sidepanel').addEventListener('click', () => void open());
 });
 let picture = readSavedPicture(localStorage);
-let pictureAsked = false;
 function placePicture() {
   if (!picture) return;
   const spot = backdropPlacement(picture, screen, panelOrigin(window));
@@ -237,28 +236,24 @@ function placePicture() {
 }
 // Each desktop can have its own picture, so it is asked for again whenever the panel comes back.
 async function refreshPicture() {
-  if (pictureAsked || model.state.connection !== 'connected' || !model.state.capabilities.includes('getWallpaper')) return;
-  pictureAsked = true;
   try {
-    picture = pictureFrom(await kakao.getWallpaper());
+    const fresh = await askForPicture((name, request) => chromeApi.runtime.sendNativeMessage(name, request));
+    if (!fresh) return;
+    picture = fresh;
     savePicture(localStorage, picture);
     placePicture();
-  } catch { /* The panel keeps the picture it has. */ }
+  } catch { /* No host, or an older one: the panel keeps what it has. */ }
 }
 placePicture();
+void refreshPicture();
 window.addEventListener('resize', placePicture);
 document.addEventListener('visibilitychange', () => {
   const visible = document.visibilityState === 'visible';
   model.setActive(visible);
   room.setActive(visible);
-  if (visible) { pictureAsked = false; placePicture(); void refreshPicture(); }
+  if (visible) { placePicture(); void refreshPicture(); }
 });
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
-model.subscribe(state => {
-  renderListView(state);
-  if ($('panel').classList.contains('is-room')) renderRoom(room.state);
-  if (state.connection !== 'connected') pictureAsked = false;
-  void refreshPicture();
-});
+model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
 room.subscribe(renderRoom);
 renderListView(model.state);

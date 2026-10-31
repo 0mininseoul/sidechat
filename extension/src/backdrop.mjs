@@ -1,6 +1,9 @@
 // Glass behind the panel. The browser paints an opaque page behind an extension's panel, so the panel cannot be
 // see-through. It shows the part of the desktop picture that lies behind it instead, blurred and veiled by the
-// stylesheet. The picture comes from the host, and the last one is kept here so the next panel starts with it.
+// stylesheet. The picture comes from the host in a single message that never touches KakaoTalk, so it does not wait for
+// a connection, and the last one is kept here so the next panel starts with it.
+import { HOST_NAME, validateResponse } from './protocol.mjs';
+
 const KEY = 'sidechat.backdrop';
 const PANEL_INSET = 10; // The browser's gap around the panel; the blur hides any difference.
 const BLUR_MARGIN = 60; // How far the blurred layer reaches past the panel (.backdrop-image), so it must find picture there.
@@ -21,6 +24,12 @@ export function panelOrigin(view) {
 }
 
 export const pictureFrom = image => ({ url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height });
+
+export async function askForPicture(send) {
+  const request = { version: 1, id: 'wallpaper', command: 'getWallpaper' };
+  const reply = validateResponse(await send(HOST_NAME, request), request);
+  return reply.ok ? pictureFrom(reply.data) : null;
+}
 
 export function readSavedPicture(storage) {
   try {
