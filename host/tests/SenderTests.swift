@@ -33,14 +33,15 @@ enum SenderTests {
         board.releaseGlobally()
 
         var pressed: [String] = [], closed = 0
-        let shortcuts: [String: (key: String?, modifiers: Int?)] = ["붙여넣기": ("V", 0), "서식 없이 붙여넣기": ("V", 3), "복사": ("C", 0)]
         func paste(_ items: [String], enabled: Bool) -> Bool {
-            pressPaste(items: items, shortcut: { shortcuts[$0] ?? (nil, nil) }, isEnabled: { _ in enabled }, press: { pressed.append($0) }, close: { closed += 1 })
+            pressPaste(items: items, title: { $0 }, isEnabled: { _ in enabled }, press: { pressed.append($0) }, close: { closed += 1 })
         }
-        ParserTests.check(paste(["복사", "서식 없이 붙여넣기", "붙여넣기"], enabled: true) && pressed == ["붙여넣기"] && closed == 0, "only the plain paste item is pressed")
+        ParserTests.check(paste(["복사하기", "붙여넣고 스타일 일치", "붙여넣기"], enabled: true) && pressed == ["붙여넣기"] && closed == 0, "only the plain paste item is pressed")
+        pressed = []
+        ParserTests.check(paste(["Copy", "Paste and Match Style", "Paste"], enabled: true) && pressed == ["Paste"] && closed == 0, "an English menu pastes too")
         pressed = []
         ParserTests.check(!paste(["붙여넣기"], enabled: false) && pressed.isEmpty && closed == 1, "a disabled paste closes the menu instead")
-        ParserTests.check(!paste(["복사"], enabled: true) && pressed.isEmpty && closed == 2, "a menu without paste is closed again")
+        ParserTests.check(!paste(["복사하기"], enabled: true) && pressed.isEmpty && closed == 2, "a menu without paste is closed again")
 
         ParserTests.check(photoSendButton(["취소", "전송"], title: { $0 }) == "전송", "the sheet's send button is found")
         ParserTests.check(photoSendButton(["취소", "닫기"], title: { $0 }) == nil, "cancel is never taken for send")

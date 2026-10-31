@@ -29,9 +29,9 @@ func confirmSent(text: String, before: [String], timeout: TimeInterval, interval
 }
 
 // Presses a menu's plain paste item. Anything else closes the menu again, so it cannot stay on screen.
-func pressPaste<Item>(items: [Item], shortcut: (Item) -> (key: String?, modifiers: Int?), isEnabled: (Item) -> Bool,
-                      press: (Item) -> Void, close: () -> Void) -> Bool {
-    guard let item = items.first(where: { shortcut($0).key == "V" && shortcut($0).modifiers == 0 }), isEnabled(item) else {
+// The input's menu shows no shortcuts, so the title is all that names the item.
+func pressPaste<Item>(items: [Item], title: (Item) -> String?, isEnabled: (Item) -> Bool, press: (Item) -> Void, close: () -> Void) -> Bool {
+    guard let item = items.first(where: { ["붙여넣기", "Paste"].contains(title($0) ?? "") }), isEnabled(item) else {
         close()
         return false
     }

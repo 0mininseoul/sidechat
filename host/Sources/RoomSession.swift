@@ -192,14 +192,11 @@ final class RoomSession {
 
     // A background KakaoTalk keeps the menu bar's paste disabled and ignores ⌘V, but the input's own menu works its items
     // out as it opens. KakaoTalk stays behind throughout (measured 2026-11-01).
-    private func pasteIntoInput(_ field: AXUIElement, window: AXUIElement, app: AXUIElement) -> Bool {
+    private func pasteIntoInput(_ field: AXUIElement) -> Bool {
         AXUIElementSetMessagingTimeout(field, 0.4)
         _ = AXUIElementPerformAction(field, "AXShowMenu" as CFString)
-        guard let menu = whenAppears(timeout: 0.5, interval: 0.02, find: {
-            [field, window, app].flatMap(KakaoApp.children).first { KakaoApp.role($0) == kAXMenuRole }
-        }) else { return false }
-        return pressPaste(items: KakaoApp.children(menu),
-                          shortcut: { (KakaoApp.string($0, kAXMenuItemCmdCharAttribute), KakaoApp.copy($0, kAXMenuItemCmdModifiersAttribute) as? Int) },
+        guard let menu = whenAppears(timeout: 0.5, interval: 0.02, find: { KakaoApp.children(field).first { KakaoApp.role($0) == kAXMenuRole } }) else { return false }
+        return pressPaste(items: KakaoApp.children(menu), title: { KakaoApp.string($0, kAXTitleAttribute) },
                           isEnabled: { (KakaoApp.copy($0, kAXEnabledAttribute) as? Bool) == true },
                           press: { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) },
                           close: { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) })
@@ -224,7 +221,7 @@ final class RoomSession {
             _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
             guard let focused = focusedElement(app), CFEqual(focused, field) else { throw HostError.structure }
             try withTemporaryPasteboard(.general, items: photos, type: .png) {
-                guard pasteIntoInput(field, window: window, app: app) else { throw HostError.structure }
+                guard pasteIntoInput(field) else { throw HostError.structure }
                 if let sheet = whenAppears(timeout: 5, interval: 0.1, find: { confirmationSheet(app) }),
                    let send = photoSendButton(KakaoApp.children(sheet).filter({ KakaoApp.role($0) == kAXButtonRole }), title: { KakaoApp.string($0, kAXTitleAttribute) }) {
                     // The sheet closes under the press and the call can report a failure, so only the message below counts.
