@@ -1,0 +1,197 @@
+# Sidechat 첫 베타 구현 계획
+
+> **에이전트용:** 이 계획은 `superpowers:executing-plans`로 작업마다 진행한다. 단계는 체크박스(`- [ ]`)로 추적한다.
+
+**목표:** 설계 문서의 만드는 순서 중 사용자 승인이나 외부 계정 없이 할 수 있는 코드(0단계 안전 작업, 4단계 패널)를 끝내고, 나머지는 승인 항목으로 넘긴다.
+
+**구조:** 호스트(Swift)는 보내기 전 방 확인, 잠금, 버전 정보를 더한다. 확장(ES 모듈)은 같은 규칙을 패널 상태로 받고, 샘플을 미리보기 전용으로 옮기고, 오류별 안내와 터미널 테마를 더한다. 새 외부 의존성은 없다.
+
+**기술:** Swift(`swiftc`), Chrome Native Messaging, ES 모듈, `node --test`, Python `unittest`.
+
+**사양:** [docs/beta-release-spec.ko.md](beta-release-spec.ko.md)(DRAFT), [docs/room-access-spec.ko.md](room-access-spec.ko.md)(개정 4, 승인됨), [protocol/contract.md](../protocol/contract.md).
+
+## 전체 제약
+
+- 커밋은 이 브랜치에만 한다. 원격이 없고 push하지 않는다. `.claude/`는 커밋하지 않는다.
+- 사용자가 승인하기 전에는 4단계 작업을 main에 합치지 않는다. main은 Aside가 실제로 불러오는 코드다.
+- 실제 카카오톡: 나와의 채팅은 열기·읽기·보내기, 시험방E방은 열기만. 나머지 방은 열지 않는다(2026-11-02 사용자 재확인).
+- 결과 출력은 정적 코드, 개수, 참/거짓만. 실제 이름과 본문을 도구 출력, 파일, 커밋에 넣지 않는다.
+- 카카오톡을 앞으로 가져오지 않는다. `kAXFrontmostAttribute`는 `ShowInKakao.swift`에서만 쓴다(`host/tests/test_static_guard.py`).
+- 등록 파일(`NativeMessagingHosts/*.json`)을 만들거나 바꾸지 않는다.
+- 새 외부 의존성을 넣지 않는다. Sparkle은 승인 뒤 3번 단계에서 다룬다.
+- 대화 내용은 디스크에 남기지 않는다. 테마와 연결 유지 값만 `localStorage`에 둔다.
+- 실제 터미널이나 다른 프로그램을 흉내 내는 이름과 로고는 쓰지 않는다.
+- 코드 변경은 `npm run build` 뒤 `npm test`가 통과해야 커밋한다.
+
+## 검토 초점
+
+1. 창 제목이 목록 이름과 표기만 다른 경우(자모 분리, 앞뒤 공백): 같은 방으로 보고 보내야 한다. 작업 1의 `windowIsRoom` 시험으로 고정한다.
+2. 패널을 닫자마자 다시 열어 앞 호스트가 아직 잠금을 쥔 경우: 쓰던 글과 마지막 방이 남고 자동으로 이어져야 한다. 작업 5의 시험으로 고정한다.
+3. 목록을 다 읽기 전에 이미 열린 창이 있는 방을 누른 경우: 잘못된 방을 쓰지 않고, 글을 잃지 않고, 다시 누를 수 있어야 한다. 작업 1의 시험으로 고정한다.
+4. 터미널 테마에서 `[사진]`을 누르기 전: 캡처가 일어나면 안 된다. 작업 8의 시험으로 고정한다.
+5. 옛 호스트의 `hello`처럼 새 키가 없는 응답: 끊지 말고 새 버전 설치를 안내해야 한다. 작업 4의 시험으로 고정한다.
+
+---
+
+## A. 승인 없이 진행 (이 브랜치)
+
+### 작업 1: 대상 방 확인 (사양 6.7, AC9)
+
+**파일:** `host/Sources/RoomParser.swift`, `host/Sources/RoomSession.swift`, `host/Sources/Protocol.swift`, `host/Sources/main.swift`, `host/tests/RoomTests.swift`, `extension/src/protocol.mjs`, `extension/src/kakao-adapter.mjs`, `extension/src/chat-index.mjs`, `extension/src/sidepanel.mjs`, `extension/src/resume.mjs`, `extension/tests/*`, `protocol/contract.md`
+
+**만드는 것:**
+- `func windowIsRoom(title: String?, room: String) -> Bool`: 앞뒤 공백을 빼고 NFC로 맞춘 뒤 같으면 참. 제목이 없으면 거짓.
+- `func checkReuse(titleRows: Int?) throws`: `nil`이면 `HostError.roomListPending`, 2 이상이면 `.roomAmbiguous`, 1이면 통과.
+- `RoomRegistry.add(_ window: Window, title: String)`, `Entry.title`.
+- `HostError.roomMismatch`(`ROOM_MISMATCH`), `HostError.roomListPending`(`ROOM_LIST_PENDING`).
+- `openRoom` 매개변수 `titleRows`: 1 이상의 정수 또는 `null`. 필수 키다.
+- `export function titleRows(chats, title, synced)`: `synced`가 거짓이면 `null`.
+
+- [ ] **1단계: 실패하는 시험 작성**
+  - `windowIsRoom("나의 방 ", room: "나의 방") == true`, NFD와 NFC가 다른 같은 글자는 참, 다른 이름과 `nil`은 거짓.
+  - `checkReuse(titleRows: 1)` 통과, `2`는 `ROOM_AMBIGUOUS`, `nil`은 `ROOM_LIST_PENDING`.
+  - 확장: `titleRows`가 없거나 0이면 `INVALID_REQUEST`. `titleRows(chats, 'A', true)`는 같은 이름 줄 수, `synced=false`면 `null`.
+  - `ROOM_LIST_PENDING`으로 복귀에 실패해도 `resume`이 `leave`를 부르지 않는다.
+- [ ] **2단계: `npm run test:host`와 `npm run test:frontend`로 실패 확인**
+- [ ] **3단계: 구현**
+  - `RoomSession.open`: 제목이 같은 창이 이미 있으면 `checkReuse(titleRows:)`를 먼저 부른다. 새로 연 창은 제목이 나타나기를 최대 1초 기다려 `windowIsRoom`으로 확인하고, 다르면 그 창을 닫고 `.roomMismatch`를 던진다.
+  - `sendText`, `sendPhotos`: 입력창을 건드리기 전에 `entry.title`과 창 제목을 비교하고, 다르면 `.roomMismatch`를 던진다.
+  - 패널 문구: `ROOM_MISMATCH` "열었던 방과 창이 달라 보내지 않았어요. 목록에서 다시 열어 주세요." `ROOM_LIST_PENDING` "목록을 다 읽은 뒤 다시 눌러 주세요."
+  - `resume`은 `reopen`이 `'keep'`을 돌려주면 `leave`를 부르지 않는다. 패널은 복귀 실패 코드가 `ROOM_LIST_PENDING`이나 `HOST_BUSY`면 `'keep'`을 돌려준다.
+- [ ] **4단계: `npm run build && npm test` 통과 확인**
+- [ ] **5단계: 커밋** `fix: check the room window before sending`
+
+### 작업 2: 시각 형식
+
+**파일:** `host/Sources/RoomParser.swift`, `host/tests/ParserTests.swift`, `extension/src/room-model.mjs`, `extension/src/sidepanel.mjs`, `extension/tests/room-model.test.mjs`
+
+**만드는 것:**
+- `func looksLikeTime(_ value: String?) -> Bool`: `\d{1,2}:\d{2}`를 포함하고 그 밖의 글자가 오전, 오후, AM, PM, 숫자, 공백뿐이면 참.
+- `export function timesUnreadable(messages)`: `date`, `system`을 뺀 메시지가 하나 이상이고 그중 시각이 있는 메시지가 없으면 참.
+
+- [ ] **1단계: 실패하는 시험 작성:** `13:05`, `PM 1:05`, `1 13:05`가 이름으로 쓰이지 않는다. `timesUnreadable([{kind:'text',time:null}]) === true`, 시각이 하나라도 있으면 거짓, 빈 목록과 `date`만 있으면 거짓. 방을 읽어 참이면 상태가 `error: 'TIME_FORMAT_UNSUPPORTED'`, `canSend: false`다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 문구: "이 시각 표시는 아직 지원하지 않아요. 시스템 설정에서 24시간제를 끄면 쓸 수 있어요."
+- [ ] **4단계: 통과 확인**
+- [ ] **5단계: 커밋** `fix: never take a time for a sender and stop on unknown time formats`
+
+### 작업 3: 허용 출처 목록
+
+**파일:** `scripts/build.py`, `host/Sources/Protocol.swift`, `host/Sources/main.swift`, `host/tests/test_host.py`, `protocol/contract.md`
+
+**만드는 것:** `func originAllowed(_ origin: String, allowed: [String]) -> Bool`, 생성 상수 `allowedExtensionOrigins: [String]`, 생성 상수 `hostVersion`(작업 4). `build.py`는 `identity['origin']`과 `identity.get('extraOrigins', [])`를 합쳐 쓴다. 지금 `identity.json`은 바꾸지 않는다. 등록 파일 생성 코드도 바꾸지 않는다.
+
+- [ ] **1단계: 실패하는 시험 작성:** 목록의 둘째 출처로 실행하면 `hello`가 답하고, 목록 밖 출처는 `ORIGIN_DENIED`로 끝난다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 형식 정규식 검사는 유지한다.
+- [ ] **4단계: 통과 확인**
+- [ ] **5단계: 커밋** `feat: allow a list of extension origins`
+
+### 작업 4: 버전 규칙
+
+**파일:** `scripts/build.py`, `host/Sources/main.swift`, `host/tests/test_host.py`, `extension/src/protocol.mjs`, `extension/src/model.mjs`, `extension/src/sidepanel.mjs`, `extension/tests/*`, `tests/native-interop.test.mjs`, `protocol/contract.md`
+
+**만드는 것:**
+- `hello` 응답에 `hostVersion`, `minExtensionVersion`. 값은 `package.json`의 `version`과 생성 상수 `minimumExtensionVersion = "0.1.0"`.
+- `export function compareVersions(a, b)`: `major.minor.patch`를 숫자로 비교해 -1, 0, 1. 형식이 틀리면 `0.0.0`으로 본다.
+- `export const MIN_HOST_VERSION = '0.1.0'`.
+- `validateHello`는 모르는 키와 모르는 명령을 허용하고, 모르는 명령은 `capabilities`에서 뺀다.
+- `SidechatModel`의 `extensionVersion` 옵션. 호스트가 낮으면 오류 `HOST_UPDATE_NEEDED`, 확장이 낮으면 `EXTENSION_UPDATE_NEEDED`로 연결을 끝낸다.
+
+- [ ] **1단계: 실패하는 시험 작성:** `compareVersions('0.10.0','0.9.9') === 1`. 키가 없는 옛 `hello`는 끊기지 않고 `HOST_UPDATE_NEEDED`가 된다. 모르는 키와 모르는 명령이 있어도 연결된다. 호스트의 `hello`에 두 키가 있다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 패널 문구는 "새 버전을 설치해 주세요"와, `manifest.update_url`이 있으면 "확장 업데이트를 기다려 주세요", 없으면 "확장을 다시 불러와 주세요".
+- [ ] **4단계: 통과 확인**
+- [ ] **5단계: 커밋** `feat: agree on versions in hello`
+
+### 작업 5: 호스트 하나만 실행
+
+**파일:** `host/Sources/HostLock.swift`(새 파일), `host/Sources/Protocol.swift`, `host/Sources/main.swift`, `host/tests/test_host.py`, `extension/src/model.mjs`, `extension/src/room-model.mjs`, `extension/src/sidepanel.mjs`, `extension/tests/*`, `protocol/contract.md`
+
+**만드는 것:**
+- `final class HostLock { init(path: String); func acquire() -> Bool; private(set) var held: Bool }`: `open`과 `flock(LOCK_EX | LOCK_NB)`. 폴더가 없으면 0700으로 만든다. 프로세스가 끝나면 풀린다.
+- 카카오톡을 건드리는 명령 집합 `kakaoCommands`: `getVisibleChats`, `getChatPage`, `openRoom`, `getRoomMessages`, `closeRoom`, `getRoomImage`, `getRoomDate`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`.
+- 시험과 개발에서 경로를 바꾸는 환경 변수는 두지 않는다. 합성 빌드(`SIDECHAT_SYNTHETIC`)만 임시 폴더를 쓴다.
+- `HostError.hostBusy`(`HOST_BUSY`). `finish`는 `lock.held`일 때만 카카오톡을 건드린다.
+- 확장: `HOST_BUSY`는 1초마다 다시 시도하고 8초가 지나면 연결을 끝내고 "다른 창에서 사용 중이에요. 다 쓴 뒤 다시 연결해 주세요."를 보여 준다. 방 열기도 같은 간격으로 다시 시도한다.
+
+- [ ] **1단계: 실패하는 시험 작성:** 두 프로세스가 같은 경로를 잠그면 둘째는 거짓, 첫째가 끝나면 참. 잠기지 않은 호스트가 `hello`, `getWallpaper`, `openCaptureSettings`, `getMockChats`에 답한다. 모델은 `HOST_BUSY` 3번 뒤 성공하면 오류를 보이지 않고, 8초를 넘기면 오프라인과 `HOST_BUSY`가 된다. 방 복귀가 `HOST_BUSY`로 끝나면 마지막 방과 글이 남는다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현**
+- [ ] **4단계: 통과 확인**
+- [ ] **5단계: 커밋** `feat: let only one host touch KakaoTalk`
+
+### 작업 6: 샘플을 미리보기로 옮기고 바로 연결
+
+**파일:** `extension/src/model.mjs`, `extension/src/sidepanel.mjs`, `extension/src/resume.mjs`, `extension/sidepanel.html`, `extension/tests/*`
+
+**만드는 것:**
+- `SidechatModel` 옵션 `sampleChats = null`. 함수가 있으면 샘플 모드로 시작하고, `null`이면 `source: 'kakao-visible'`로 시작하며 `setSource('mock')`을 거부한다.
+- 패널은 `chrome.runtime.connectNative`가 없을 때만 `mock-data.mjs`, `mock-room.mjs`를 동적으로 불러온다.
+- `readLive`는 `'1'`이나 값 없음이면 연결, `'0'`이면 연결 안 함. `saveLive`는 끊을 때 `'0'`을 쓴다.
+- 확장에서는 `source` 칩을 숨긴다.
+
+- [ ] **1단계: 실패하는 시험 작성:** 옵션 없는 모델은 샘플 채팅이 없고 `kakao-visible`이다. 저장값이 없으면 `readLive`가 참, `'0'`이면 거짓. 끊으면 `'0'`이 저장된다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 연결 전 문구는 "연결하면 카카오톡 채팅 목록을 실시간으로 보여줘요."를 유지한다.
+- [ ] **4단계: 통과 확인, `npm run preview`로 샘플이 나오는지 확인**
+- [ ] **5단계: 커밋** `feat: start connected and keep samples to the preview`
+
+### 작업 7: 오류별 안내
+
+**파일:** `extension/src/bridge.mjs`, `extension/src/sidepanel.mjs`, `extension/src/errors.mjs`(새 파일), `extension/tests/*`, `host/Sources/KakaoApp.swift`, `host/Sources/main.swift`, `host/Sources/Protocol.swift`, `protocol/contract.md`
+
+**만드는 것:**
+- `export function disconnectCode(message)`: Chrome의 `lastError` 문구를 정적 코드로 바꾼다. "not found"는 `HOST_MISSING`, "forbidden"은 `HOST_FORBIDDEN`, 나머지는 `DISCONNECTED`. 문구 자체는 저장하지 않는다.
+- `export const ERROR_HELP`: 코드마다 `{ text, action }`. `action`은 `'accessibility'`, `'reconnect'`, `null` 중 하나.
+- 호스트 명령 `openAccessibilitySettings`: 사용자가 패널 버튼을 눌렀을 때만 `AXIsProcessTrustedWithOptions`의 요청을 띄운다. 카카오톡을 건드리지 않고 잠금도 쓰지 않는다.
+- 설계의 `WINDOW_UNAVAILABLE`, `KAKAO_FULL_SCREEN` 안내에 두 가지 방법(모든 데스크탑 지정, 같은 데스크탑으로 옮기기)을 넣는다.
+
+- [ ] **1단계: 실패하는 시험 작성:** 두 Chrome 문구가 코드로 바뀐다. 모든 호스트 오류 코드에 안내가 있다(`Protocol.swift`의 코드를 읽어 대조). `AX_NOT_TRUSTED`만 `action: 'accessibility'`다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 배너 안에 버튼 하나를 둔다.
+- [ ] **4단계: 통과 확인**
+- [ ] **5단계: 커밋** `feat: say what to do next for each error`
+
+### 작업 8: 터미널 테마
+
+**파일:** `extension/src/theme.mjs`(새 파일), `extension/src/terminal-view.mjs`(새 파일), `extension/src/view-room.mjs`, `extension/src/view-list.mjs`, `extension/src/sidepanel.mjs`, `extension/src/sidepanel.css`, `extension/sidepanel.html`, `extension/tests/theme.test.mjs`
+
+**만드는 것:**
+- `readTheme(storage)`, `saveTheme(storage, theme)`: `'glass'` 또는 `'terminal'`, 키 `sidechat.theme`, 기본 `'glass'`.
+- `clock(time)`: `오후 1:05` → `13:05`, `오전 12:10` → `00:10`, `오전 9:05` → `09:05`, 없으면 `--:--`.
+- `terminalLines(messages)`: 메시지마다 `{ clock, who, kind, text, imageId, itemId }`. 시각이 없는 메시지는 같은 사람의 다음 메시지 시각을 쓴다. `who`는 내 메시지면 `나`.
+- `renderTerminal(container, room, handlers, opened)`: 사진은 `[사진]` 버튼. `opened`에 있는 사진만 `onImage`를 부르고 그린다.
+
+- [ ] **1단계: 실패하는 시험 작성:** 위 `clock` 값들. 시각 채우기. `[사진]`을 누르기 전에는 `onImage` 호출이 0번이고, 누르면 1번이다. 저장값이 이상하면 `'glass'`다.
+- [ ] **2단계: 실패 확인**
+- [ ] **3단계: 구현.** 어두운 단색 배경, 고정폭 글꼴, 말풍선과 배경 사진 없음. 목록과 방 모두 적용한다. 칩으로 바로 바꾼다.
+- [ ] **4단계: 통과 확인, 미리보기에서 두 테마와 320·420·600폭 확인**
+- [ ] **5단계: 커밋** `feat: add a terminal theme`
+
+### 작업 9: 실제 기기 확인 (승인된 범위만)
+
+Mac에 입력이 없을 때만 한다. 맨 앞 앱이 카카오톡이면 하지 않는다.
+
+- [ ] Aside 전체 화면에서 목록 전체 읽기, 나와의 채팅 열기·읽기·사진·글·사진 보내기, 패널 닫았다 열기, 닫기.
+- [ ] 작업 1 뒤 나와의 채팅과 시험방E방을 열어 `windowIsRoom`이 참인지 개수로만 확인한다. 시험방E방에서는 보내지 않는다.
+- [ ] 결과를 사양 12c와 설계 문서의 열린 질문에 적는다.
+
+### 작업 10: 문서 맞추기
+
+**파일:** `docs/room-access-spec.ko.md`, `docs/HANDOFF.ko.md`, `README.ko.md`, `protocol/contract.md`
+
+- [ ] 사양 6.8의 샘플 시작 문구를 사용자 결정(2026-11-02)에 맞춘다.
+- [ ] 영어판이 있는 문서는 두 언어를 함께 고친다.
+- [ ] HANDOFF의 `모든 데스크탑` 지정 문구를 사양 7.13에 맞춘다.
+- [ ] 커밋 `docs: record what the beta work changed`
+
+## B. 승인이나 계정이 필요한 단계 (구현하지 않음)
+
+| 단계 | 할 일 | 필요한 것 |
+|---|---|---|
+| 0 | 다른 사람 방 하나에서 실제 전송 확인 | 쓸 방과 동작을 사용자가 지정 |
+| 1 | Chrome 호스트 등록과 동작 확인, 두 창·두 프로필 `HOST_BUSY` 확인 | 등록 파일 만들기 직전 사용자 확인, 쓸 방 지정 |
+| 2 | 최소 `Sidechat.app`, 사용량 동의와 전송, 공증, 첫 2명 | 설치 화면 검토, 사양 7.10 변경 승인, 공증 자격 증명, 스프레드시트 |
+| 3 | 스토어 제출, Sparkle, 개인정보 처리방침 | 등록비 결제, Sparkle 내려받기 승인과 라이선스 확인, 호스팅 계정 |
+| 5 | 나머지 3명 | 실제 사용자 |
