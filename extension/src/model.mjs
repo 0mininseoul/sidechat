@@ -1,4 +1,3 @@
-import { offlineMockChats } from './mock-data.mjs';
 import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index.mjs';
 import { BridgeError, versionProblem } from './protocol.mjs';
 
@@ -16,16 +15,20 @@ export class SidechatModel {
   #clearTimer;
   #liveInterval;
   #extensionVersion;
+  #sampleChats;
   #liveTimer = null;
   #active = true;
   #nextRow = 0;
   #syncHeld = false;
   #slowRead = false;
-  #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
+  #state = { source: 'kakao-visible', chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
 
-  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0' }) {
+  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0', sampleChats = null }) {
     this.#bridge = bridge;
     this.#extensionVersion = extensionVersion;
+    // Samples exist only in the web preview and the tests.
+    this.#sampleChats = sampleChats;
+    if (sampleChats) Object.assign(this.#state, { source: 'mock', chats: sampleChats(), selectedId: 'mock-1', listOrigin: 'offline' });
     this.#setTimer = (callback, delay) => setTimer(callback, delay);
     this.#clearTimer = timer => clearTimer(timer);
     this.#liveInterval = liveIntervalMs;
@@ -50,7 +53,7 @@ export class SidechatModel {
   }
 
   setSource(source) {
-    if (this.#disposed || !['mock', 'kakao-visible'].includes(source) || source === this.#state.source) return;
+    if (this.#disposed || !['mock', 'kakao-visible'].includes(source) || source === this.#state.source || (source === 'mock' && !this.#sampleChats)) return;
     this.#generation++;
     this.#stopLive();
     this.#bridge.cancelPending();
@@ -211,7 +214,7 @@ export class SidechatModel {
     this.#stopLive();
     this.#clear();
     if (this.#state.source === 'mock' && this.#state.connection !== 'connected') {
-      Object.assign(this.#state, { chats: offlineMockChats(), selectedId: 'mock-1', listOrigin: 'offline' });
+      Object.assign(this.#state, { chats: this.#sampleChats(), selectedId: 'mock-1', listOrigin: 'offline' });
       this.#emit();
       return;
     }

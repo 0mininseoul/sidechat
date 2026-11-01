@@ -20,14 +20,13 @@ function sessionFixture() {
 const chat = { id: 'visible-s-4', title: '합성 방', preview: '합성 미리보기', time: '오후 3:00', unreadCount: 2, isSelf: false };
 const blocked = () => { throw new Error('blocked'); };
 
-test('staying connected is off until saved and can be turned off again', () => {
+test('connecting is on from the start until it is turned off', () => {
   const storage = localFixture();
-  assert.equal(readLive(storage), false);
-  saveLive(storage, true);
   assert.equal(readLive(storage), true);
   saveLive(storage, false);
   assert.equal(readLive(storage), false);
-  assert.equal(storage.stored.size, 0);
+  saveLive(storage, true);
+  assert.equal(readLive(storage), true);
 });
 
 test('blocked local storage only means starting offline', () => {

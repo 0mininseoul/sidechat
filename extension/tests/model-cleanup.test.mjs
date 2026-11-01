@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeBridge } from '../src/bridge.mjs';
 import { SidechatModel } from '../src/model.mjs';
+import { offlineMockChats } from '../src/mock-data.mjs';
 import { portFixture } from './helpers.mjs';
 
 // Every connection, timer and response is synthetic. No native host is opened.
@@ -23,7 +24,7 @@ async function populated(t) {
     setTimer: callback => { timers.set(++timerId, callback); return timerId; },
     clearTimer: id => timers.delete(id),
   });
-  const model = new SidechatModel({ bridge });
+  const model = new SidechatModel({ bridge, sampleChats: offlineMockChats });
   t.after(() => model.dispose());
   model.setSource('kakao-visible');
   const connecting = model.connect();

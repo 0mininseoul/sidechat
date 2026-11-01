@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeBridge } from '../src/bridge.mjs';
 import { SidechatModel } from '../src/model.mjs';
+import { offlineMockChats } from '../src/mock-data.mjs';
 import { portFixture } from './helpers.mjs';
 
 function fakeTimers() {
@@ -24,7 +25,7 @@ function setup() {
   const timers = fakeTimers();
   let connections = 0;
   const bridge = new NativeBridge({ connectNative: () => { connections++; return port; } });
-  const model = new SidechatModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000 });
+  const model = new SidechatModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000, sampleChats: offlineMockChats });
   return { model, port, timers, connections: () => connections };
 }
 
@@ -262,7 +263,7 @@ test('a rejected handshake closes its port so a manual reconnect can succeed', a
   const second = portFixture();
   let connections = 0;
   const bridge = new NativeBridge({ connectNative: () => ++connections === 1 ? first : second });
-  const model = new SidechatModel({ bridge });
+  const model = new SidechatModel({ bridge, sampleChats: offlineMockChats });
   model.setSource('kakao-visible');
   const failed = model.connect();
   first.receive({ version: 1, id: 'sidechat-1', ok: false, error: { code: 'ORIGIN_DENIED', message: 'Origin denied.' } });
@@ -620,4 +621,14 @@ test('closing the panel while waiting ends the wait', async () => {
   await settle();
   assert.equal(port.sent.length, sent);
   assert.equal(model.state.connection, 'offline');
+});
+
+test('without samples the panel starts on KakaoTalk with an empty list and cannot go to samples', () => {
+  const model = new SidechatModel({ bridge: new NativeBridge({ connectNative: () => portFixture() }) });
+  assert.equal(model.state.source, 'kakao-visible');
+  assert.deepEqual(model.state.chats, []);
+  assert.equal(model.state.selectedId, null);
+  model.setSource('mock');
+  assert.equal(model.state.source, 'kakao-visible');
+  model.dispose();
 });

@@ -2,7 +2,6 @@ import { NativeBridge } from './bridge.mjs';
 import { SidechatModel } from './model.mjs';
 import { RoomModel } from './room-model.mjs';
 import { createKakaoAdapter } from './kakao-adapter.mjs';
-import { createMockAdapter } from './mock-room.mjs';
 import { shouldSend } from './compose.mjs';
 import { renderList } from './view-list.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
@@ -13,14 +12,17 @@ import { titleRows } from './chat-index.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
+// The web preview has no native host, and only it loads the samples.
+const isPreview = !chromeApi?.runtime?.connectNative;
+const samples = isPreview ? await Promise.all([import('./mock-data.mjs'), import('./mock-room.mjs')]) : null;
 const bridge = new NativeBridge({
   connectNative: name => chromeApi.runtime.connectNative(name),
   consumeLastError: () => { void chromeApi?.runtime?.lastError; },
 });
 const manifest = chromeApi?.runtime?.getManifest?.();
-const model = new SidechatModel({ bridge, extensionVersion: manifest?.version });
+const model = new SidechatModel({ bridge, extensionVersion: manifest?.version, sampleChats: samples?.[0].offlineMockChats });
 const kakao = createKakaoAdapter(bridge);
-const mock = createMockAdapter();
+const mock = samples?.[1].createMockAdapter();
 const activeAdapter = () => (model.state.source === 'mock' ? mock : kakao);
 const roomAdapter = Object.fromEntries(Object.keys(kakao).map(name => [name, (...args) => activeAdapter()[name](...args)]));
 const room = new RoomModel({ adapter: roomAdapter, listModel: model });
@@ -95,12 +97,6 @@ function openChat(chat, ready) {
   const draft = keptChat?.title === chat.title && keptChat.isSelf === chat.isSelf ? keptChat.draft : chat.draft;
   keptChat = null;
   return room.open({ ...chat, draft, titleRows: titleRows(model.state.chats, chat.title, model.state.synced) }, ready);
-}
-
-function rememberLive() {
-  const live = model.state.connection === 'connected' && model.state.source === 'kakao-visible';
-  saveLive(localStorage, live);
-  if (!live) void forgetLastRoom(session);
 }
 
 function openLink(url) {
@@ -192,14 +188,19 @@ function resizeComposer() {
   box.style.height = `${Math.min(box.scrollHeight - 24, 120)}px`;
 }
 
+$('source').hidden = !isPreview;
 $('source').addEventListener('click', () => {
   model.setSource(model.state.source === 'mock' ? 'kakao-visible' : 'mock');
-  rememberLive();
 });
 $('conn').addEventListener('click', async () => {
-  if (model.state.connection === 'connected') model.disconnect();
-  else await model.connect();
-  rememberLive();
+  if (model.state.connection === 'connected') {
+    model.disconnect();
+    saveLive(localStorage, false);
+    void forgetLastRoom(session);
+    return;
+  }
+  await model.connect();
+  if (model.state.connection === 'connected') saveLive(localStorage, true);
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
 $('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
@@ -288,10 +289,8 @@ room.subscribe(state => {
   keptDraft = state.draft;
   void saveDraft(session, state.draft);
 });
-const live = readLive(localStorage);
-if (live) model.setSource('kakao-visible');
 renderListView(model.state);
-if (live) {
+if (!isPreview && readLive(localStorage)) {
   void resume({
     session,
     connect: () => model.connect(),

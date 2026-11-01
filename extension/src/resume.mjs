@@ -1,5 +1,5 @@
 // What the panel comes back to. Closing it destroys the page, so everything else starts over each time.
-// Staying connected is a setting and lives in localStorage. The last room and the text being written in it are
+// The panel connects on its own unless the user disconnected it; that choice lives in localStorage. The last room and the text being written in it are
 // conversation data, so they stay in the browser's session storage, which is held in memory and never written to disk
 // (spec 7.10).
 const LIVE_KEY = 'sidechat.live';
@@ -7,14 +7,11 @@ const ROOM_KEY = 'room';
 const DRAFT_KEY = 'draft';
 
 export function readLive(storage) {
-  try { return storage.getItem(LIVE_KEY) === '1'; } catch { return false; }
+  try { return storage.getItem(LIVE_KEY) !== '0'; } catch { return false; }
 }
 
 export function saveLive(storage, live) {
-  try {
-    if (live) storage.setItem(LIVE_KEY, '1');
-    else storage.removeItem(LIVE_KEY);
-  } catch { /* The panel only starts offline next time. */ }
+  try { storage.setItem(LIVE_KEY, live ? '1' : '0'); } catch { /* The panel only starts as it did before. */ }
 }
 
 export async function readLastRoom(session) {
