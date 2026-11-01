@@ -16,6 +16,7 @@ export class SidechatModel {
   #active = true;
   #nextRow = 0;
   #syncHeld = false;
+  #slowRead = false;
   #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
 
   constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000 }) {
@@ -40,6 +41,7 @@ export class SidechatModel {
   #clear() {
     Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null, rowCount: null, synced: false });
     this.#nextRow = 0;
+    this.#slowRead = false;
   }
 
   setSource(source) {
@@ -95,6 +97,7 @@ export class SidechatModel {
         this.#state.synced = true;
         delay = this.#liveInterval;
       }
+      this.#slowRead = false;
       Object.assign(this.#state, { chats, selectedId: this.#selectionIn(chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null, rowCount: data.rowCount ?? null });
       this.#emit();
     } catch (error) { this.#fail(error, generation); }
@@ -159,6 +162,12 @@ export class SidechatModel {
     if (this.#disposed || generation !== this.#generation || error?.code === 'CANCELLED') return;
     const connecting = this.#state.connection === 'connecting';
     const code = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+    // KakaoTalk sometimes takes over a second to answer and the next read usually works, so only a second slow read
+    // in a row is worth a warning. The live schedule tries again either way.
+    if (code === 'AX_TIMEOUT' && this.#state.connection === 'connected' && this.#state.source === 'kakao-visible' && !this.#slowRead) {
+      this.#slowRead = true;
+      return;
+    }
     // Rebuilding the full list takes a while; a read that fails says nothing about the rooms already found.
     if (!connecting && this.#syncsFullList() && this.#state.chats.length) {
       Object.assign(this.#state, { error: code, loading: false });

@@ -414,12 +414,76 @@ test('a room arriving from below mid-sync moves the sync position down with it',
 test('a read error keeps the synced rooms and clears itself on the next good read', async () => {
   const context = await connectSync();
   await step(context, id => rows(id, ['가', '나'], { rowCount: 2, nextRow: 2 }));
-  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  await step(context, id => failure(id, 'WINDOW_UNAVAILABLE'));
   assert.equal(context.model.state.chats.length, 2);
-  assert.equal(context.model.state.error, 'AX_TIMEOUT');
+  assert.equal(context.model.state.error, 'WINDOW_UNAVAILABLE');
   await step(context, id => rows(id, ['가'], { rowCount: 2 }));
   assert.equal(context.model.state.chats.length, 2);
   assert.equal(context.model.state.error, null);
+});
+
+test('one slow read shows no error and the list arrives with the next read', async () => {
+  const context = await connectSync();
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.error, null);
+  assert.equal(context.model.state.connection, 'connected');
+  assert.deepEqual(context.timers.delays(), [2000]);
+  const retry = await step(context, id => rows(id, ['가'], { rowCount: 2, nextRow: 1 }));
+  assert.deepEqual(retry.params, { offset: 0, limit: 16 });
+  assert.equal(context.model.state.chats.length, 1);
+  assert.equal(context.model.state.error, null);
+});
+
+test('a second slow read in a row shows the error until a good read clears it', async () => {
+  const context = await connectSync();
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.error, 'AX_TIMEOUT');
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.error, 'AX_TIMEOUT');
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.error, 'AX_TIMEOUT');
+  await step(context, id => rows(id, ['가'], { rowCount: 2, nextRow: 1 }));
+  assert.equal(context.model.state.error, null);
+});
+
+test('a good read forgives an earlier slow read', async () => {
+  const context = await connectSync();
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  await step(context, id => rows(id, ['가'], { rowCount: 2, nextRow: 1 }));
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.chats.length, 1);
+  assert.equal(context.model.state.error, null);
+});
+
+test('a refresh stays in its loading state through one slow read', async () => {
+  const context = await connectVisible();
+  await step(context, id => list(id));
+  const refreshing = context.model.refresh();
+  context.port.receive(failure(context.port.sent.at(-1).id, 'AX_TIMEOUT'));
+  await refreshing;
+  assert.equal(context.model.state.loading, true);
+  assert.equal(context.model.state.error, null);
+  await step(context, id => list(id));
+  assert.equal(context.model.state.loading, false);
+  assert.equal(context.model.state.chats.length, 1);
+});
+
+test('a slow read after disconnecting and reconnecting is forgiven again', async () => {
+  const context = await connectVisible();
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  context.model.disconnect();
+  const connecting = context.model.connect();
+  context.port.receive(hello(context.port.sent.at(-1).id));
+  await connecting;
+  await step(context, id => failure(id, 'AX_TIMEOUT'));
+  assert.equal(context.model.state.error, null);
+});
+
+test('any other read error still shows at once', async () => {
+  const context = await connectSync();
+  await step(context, id => failure(id, 'WINDOW_UNAVAILABLE'));
+  assert.equal(context.model.state.error, 'WINDOW_UNAVAILABLE');
 });
 
 test('a failed page is tried again from the same row', async () => {
