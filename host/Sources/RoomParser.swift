@@ -30,11 +30,19 @@ struct RoomMessage: Equatable {
 
 private let timePattern = "\\A(오전|오후) \\d{1,2}:\\d{2}\\z"
 private let countPattern = "\\A\\d{1,3}\\z"
+private let countedTimePattern = "\\A\\d{1,3}\\s+(오전|오후) \\d{1,2}:\\d{2}\\z"
 private let urlPattern = try! NSRegularExpression(pattern: "https?://[^\\s<>\"']+")
 
 private func matches(_ value: String?, _ pattern: String) -> Bool {
     guard let value else { return false }
     return value.trimmingCharacters(in: .whitespacesAndNewlines).range(of: pattern, options: .regularExpression) != nil
+}
+
+// While someone has yet to read a message, KakaoTalk joins the unread count and the time in one text.
+private func countAndTime(_ value: String?) -> (count: Int?, time: String)? {
+    guard let value, matches(value, countedTimePattern) else { return nil }
+    let parts = value.split(whereSeparator: \.isWhitespace).map(String.init)
+    return (Int(parts[0]), parts.dropFirst().joined(separator: " "))
 }
 
 private func urls(in text: String, links: [String]) -> [String] {
@@ -64,9 +72,10 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let profile = cells.contains { $0.role == "AXButton" && $0.hasDescription && (34...40).contains($0.frame.width) && isSquare($0.frame) }
         let share = cells.contains { $0.role == "AXButton" && $0.hasDescription && (28...33).contains($0.frame.width) && isSquare($0.frame) }
         let statics = cells.filter { $0.role == "AXStaticText" }
-        let time = statics.first { matches($0.value, timePattern) }?.value
-        let count = statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        let names = statics.filter { !matches($0.value, timePattern) && !matches($0.value, countPattern) && !($0.value ?? "").isEmpty }
+        let joined = statics.lazy.compactMap { countAndTime($0.value) }.first
+        let time = joined?.time ?? statics.first { matches($0.value, timePattern) }?.value
+        let count = joined?.count ?? statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        let names = statics.filter { !matches($0.value, timePattern) && !matches($0.value, countPattern) && countAndTime($0.value) == nil && !($0.value ?? "").isEmpty }
         let textAreas = cells.filter { $0.role == "AXTextArea" }
         let text = textAreas.compactMap(\.value).filter { !$0.isEmpty }.joined(separator: "\n")
         let links = textAreas.flatMap(\.links)

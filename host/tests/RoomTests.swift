@@ -54,6 +54,19 @@ enum RoomTests {
                                        n("AXImage", 110, 1900, 127, 127), n("AXImage", 238, 1900, 127, 127)])
         ParserTests.check(parseRoom([myBundle], window: window).first?.mine == true, "my bundle stays mine though its first image sits left of the middle")
         ParserTests.check(more[3].kind == "emoticon" && more[3].text == "같이 보내요" && more[3].imageNodes == [0], "emoticon sent with text keeps the text")
+        let waiting = { (stamp: String) in RoomRow(cells: [n("AXStaticText", 200, 2140, 48, 30, value: stamp), n("AXButton", 14, 2100, 36, 36, description: true),
+                                                           n("AXStaticText", 60, 2100, 21, 18, value: "합성 친구"), n("AXImage", 58, 2120, 143, 31), n("AXTextArea", 66, 2127, 130, 16, value: "아직 안 읽음")]) }
+        for stamp in ["1 오후 12:53", "1\n오후 12:53"] {
+            let unread = parseRoom([waiting(stamp)], window: window).first
+            ParserTests.check(unread?.sender == "합성 친구", "the unread count joined to the time is not taken for the sender")
+            ParserTests.check(unread?.time == "오후 12:53" && unread?.unreadCount == 1, "the unread count joined to the time is split into both")
+        }
+        let myWaiting = RoomRow(cells: [n("AXStaticText", 150, 2240, 48, 30, value: "2 오전 9:05"), n("AXImage", 200, 2220, 160, 31), n("AXTextArea", 207, 2227, 146, 16, value: "내 메시지")])
+        let waitingMine = parseRoom([myWaiting], window: window).first
+        ParserTests.check(waitingMine?.mine == true && waitingMine?.time == "오전 9:05" && waitingMine?.unreadCount == 2, "my message keeps a time joined to its unread count")
+        let numbered = RoomRow(cells: [n("AXButton", 14, 2300, 36, 36, description: true), n("AXStaticText", 60, 2300, 40, 18, value: "3 오후반"),
+                                       n("AXImage", 58, 2320, 143, 31), n("AXTextArea", 66, 2327, 130, 16, value: "이름")])
+        ParserTests.check(parseRoom([numbered], window: window).first?.sender == "3 오후반", "a name starting with a number stays a name")
         ParserTests.check(more[4].kind == "unknown" && more[4].sender == "합성 친구", "unknown row is reported, not guessed")
         let box = more[1]
         let json = messageJSON(box, imageIds: ["a", "b", "c"], itemId: "a")
