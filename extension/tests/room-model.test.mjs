@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomModel } from '../src/room-model.mjs';
+import { RoomModel, timesUnreadable } from '../src/room-model.mjs';
 import { BridgeError } from '../src/protocol.mjs';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -425,4 +425,39 @@ test('an open room holds the list sync until the room closes', async () => {
   assert.deepEqual(holds, [true]);
   await room.close();
   assert.deepEqual(holds, [true, false]);
+});
+
+test('times are unreadable only when no message shows one', () => {
+  assert.equal(timesUnreadable([]), false);
+  assert.equal(timesUnreadable([message('a', { kind: 'date', time: null }), message('b', { kind: 'system', time: null }), message('c', { kind: 'unknown', time: null })]), false);
+  assert.equal(timesUnreadable([message('a', { time: null }), message('b')]), false);
+  assert.equal(timesUnreadable([message('a', { time: null }), message('b', { kind: 'photo', time: null })]), true);
+});
+
+test('a room whose times cannot be read says so and does not send, until a time can be read', async () => {
+  const { adapter, room, timers } = setup();
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a', { time: null })], atStart: false }), () => Promise.resolve({ messages: [message('a', { time: null })], atStart: false })];
+  await room.open(chatA);
+  assert.equal(room.state.error, 'TIME_FORMAT_UNSUPPORTED');
+  assert.equal(room.state.canSend, false);
+  timers.fire();
+  await settle();
+  assert.equal(room.state.error, 'TIME_FORMAT_UNSUPPORTED');
+  assert.equal(room.state.canSend, false);
+  timers.fire();
+  await settle();
+  assert.equal(room.state.error, null);
+  assert.equal(room.state.canSend, true);
+});
+
+test('a window that stopped being the room ends the room and keeps the text', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('보낼 글');
+  adapter.next.sendText = [() => Promise.reject(new BridgeError('ROOM_MISMATCH'))];
+  await room.send();
+  assert.equal(room.state.error, 'ROOM_MISMATCH');
+  assert.equal(room.state.canSend, false);
+  assert.equal(room.state.draft, '보낼 글');
+  assert.equal(room.state.sending.status, 'failed');
 });

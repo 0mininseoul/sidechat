@@ -2,7 +2,7 @@ import { mergeThread } from './thread-merge.mjs';
 import { checkAttachment, MAX_ATTACHMENTS } from './compose.mjs';
 
 // Errors after which the room can no longer be read or written; anything else is shown and retried.
-const HALT = new Set(['ROOM_UNAVAILABLE', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'CONNECT_FAILED', 'TIMEOUT', 'INVALID_RESPONSE', 'FOCUS_GUARD']);
+const HALT = new Set(['ROOM_UNAVAILABLE', 'ROOM_MISMATCH', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'CONNECT_FAILED', 'TIMEOUT', 'INVALID_RESPONSE', 'FOCUS_GUARD']);
 const LIST_INTERVAL = 2000;
 const LIST_INTERVAL_IN_ROOM = 5000;
 
@@ -11,6 +11,14 @@ const idle = () => ({
   draft: '', draftNotice: null, sending: null, attachments: [], attachError: null,
   images: {}, previews: {}, dates: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
+
+const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
+
+// KakaoTalk shows a time on the last message of each minute, so a room with none means a format this build cannot read.
+export function timesUnreadable(messages) {
+  const timed = messages.filter(message => TIMED_KINDS.has(message.kind));
+  return timed.length > 0 && !timed.some(message => message.time);
+}
 
 // One room at a time, driven through a messenger adapter. Every async result is checked against the
 // generation it started in, so a reply from a room the user already left never touches the current one.
@@ -72,7 +80,7 @@ export class RoomModel {
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation) return;
       const unread = chat.unreadCount ?? 0;
-      this.#set({ messages: data.messages, loading: false, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1 });
+      this.#set({ messages: data.messages, loading: false, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1, ...this.#timeCheck(data.messages) });
       this.#schedule(this.#interval);
     } catch (error) {
       if (generation === this.#generation) this.#fail(error);
@@ -123,12 +131,18 @@ export class RoomModel {
       if (generation !== this.#generation) return;
       const merged = mergeThread(this.#state.messages, data.messages, 'bottom');
       const unread = this.#state.firstUnreadIndex;
-      this.#set({ messages: merged.messages, error: null, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended });
+      this.#set({ messages: merged.messages, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended, ...this.#timeCheck(merged.messages) });
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#fail(error);
     }
     if (generation === this.#generation) this.#schedule(this.#interval);
+  }
+
+  // A send is confirmed against what the room shows, so nothing is sent in a room that cannot be read properly.
+  #timeCheck(messages) {
+    const unreadable = timesUnreadable(messages);
+    return { error: unreadable ? 'TIME_FORMAT_UNSUPPORTED' : null, canSend: !unreadable };
   }
 
   #fail(error) {
@@ -211,6 +225,7 @@ export class RoomModel {
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#set({ sending: { ...this.#state.sending, status: 'failed', error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' } });
+      if (error?.code === 'ROOM_MISMATCH') this.#fail(error);
     }
   }
 

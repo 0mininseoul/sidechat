@@ -94,6 +94,13 @@ enum RoomTests {
         check(!safeToPressReturn(focusedRole: "AXSearchField", inListWindow: true), "Return refused on the search field")
         check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
 
+        for shown in ["13:05", "PM 1:05", "오후 1:05:30", "1 13:05"] {
+            let parsed = parseRoom([other(name: shown, text: "합성", time: nil)], window: window)
+            check(parsed.first?.sender == nil, "a time in an unknown format is not a sender")
+        }
+        check(parseRoom([other(name: "13:05 모임", text: "합성", time: nil)], window: window).first?.sender == "13:05 모임", "a name with a time in it is still a name")
+        check(looksLikeTime("13:05") && looksLikeTime("AM 1:05") && !looksLikeTime("합성 13:05") && !looksLikeTime(nil), "only a bare time looks like one")
+
         check(windowIsRoom(title: "같은 이름 ", room: "같은 이름"), "spaces at the end of a window title do not make it another room")
         check(windowIsRoom(title: "같은 이름".decomposedStringWithCanonicalMapping, room: "같은 이름"), "decomposed Hangul is the same room")
         check(!windowIsRoom(title: "다른 이름", room: "같은 이름"), "another title is another room")

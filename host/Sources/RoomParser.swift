@@ -31,12 +31,16 @@ struct RoomMessage: Equatable {
 private let timePattern = "\\A(오전|오후) \\d{1,2}:\\d{2}\\z"
 private let countPattern = "\\A\\d{1,3}\\z"
 private let countedTimePattern = "\\A\\d{1,3}\\s+(오전|오후) \\d{1,2}:\\d{2}\\z"
+// Any clock on its own, in a format this build may not know, with or without a count before it.
+private let bareTimePattern = "\\A(\\d{1,3}\\s+)?((오전|오후|AM|PM|am|pm)\\s*)?\\d{1,2}:\\d{2}(:\\d{2})?(\\s*(AM|PM|am|pm))?\\z"
 private let urlPattern = try! NSRegularExpression(pattern: "https?://[^\\s<>\"']+")
 
 private func matches(_ value: String?, _ pattern: String) -> Bool {
     guard let value else { return false }
     return value.trimmingCharacters(in: .whitespacesAndNewlines).range(of: pattern, options: .regularExpression) != nil
 }
+
+func looksLikeTime(_ value: String?) -> Bool { matches(value, bareTimePattern) }
 
 // While someone has yet to read a message, KakaoTalk joins the unread count and the time in one text.
 private func countAndTime(_ value: String?) -> (count: Int?, time: String)? {
@@ -75,7 +79,7 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let joined = statics.lazy.compactMap { countAndTime($0.value) }.first
         let time = joined?.time ?? statics.first { matches($0.value, timePattern) }?.value
         let count = joined?.count ?? statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        let names = statics.filter { !matches($0.value, timePattern) && !matches($0.value, countPattern) && countAndTime($0.value) == nil && !($0.value ?? "").isEmpty }
+        let names = statics.filter { !looksLikeTime($0.value) && !matches($0.value, countPattern) && !($0.value ?? "").isEmpty }
         let textAreas = cells.filter { $0.role == "AXTextArea" }
         let text = textAreas.compactMap(\.value).filter { !$0.isEmpty }.joined(separator: "\n")
         let links = textAreas.flatMap(\.links)
