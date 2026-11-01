@@ -14,10 +14,12 @@ let listCommands = ["getChatPage"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that never touch KakaoTalk and take no params.
-let utilityCommands = ["openCaptureSettings", "getWallpaper"]
+let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost"]
+// Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
+let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
 let minimumExtensionVersion = "0.1.2"
@@ -71,6 +73,7 @@ struct HostError: Error {
     static let focusGuard = HostError(code: "FOCUS_GUARD", message: "KakaoTalk took focus; the action was stopped.")
     static let kakaoInUse = HostError(code: "KAKAO_IN_USE", message: "KakaoTalk is in front, so its window stays where it is.")
     static let inputFocused = HostError(code: "KAKAO_INPUT_FOCUSED", message: "KakaoTalk focus is on a text input; the room was not opened.")
+    static let hostBusy = HostError(code: "HOST_BUSY", message: "Another Sidechat host is using KakaoTalk.")
     static let responseLarge = HostError(code: "RESPONSE_TOO_LARGE", message: "Response exceeds the size limit.")
     static let notTrusted = HostError(code: "AX_NOT_TRUSTED", message: "Accessibility access has not been granted.")
     static let notRunning = HostError(code: "KAKAO_NOT_RUNNING", message: "KakaoTalk is not running.")

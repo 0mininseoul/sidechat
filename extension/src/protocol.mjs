@@ -4,7 +4,7 @@ export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
-const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper'];
+const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost'];
 export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
@@ -116,6 +116,7 @@ const DATA = {
   sendPhotos: d => objectWithKeys(d, ['status']) && ['sent', 'unconfirmed'].includes(d.status),
   closeRoom: d => objectWithKeys(d, ['closed']) && d.closed === true,
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
+  claimHost: d => objectWithKeys(d, ['claimed']) && d.claimed === true,
   getWallpaper: isImage,
 };
 

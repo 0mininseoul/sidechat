@@ -553,3 +553,71 @@ test('an extension below the host\'s minimum is told so and the connection ends'
   assert.equal(model.state.connection, 'offline');
   assert.equal(model.state.error, 'EXTENSION_UPDATE_NEEDED');
 });
+
+const claimHello = id => { const answer = syncHello(id); answer.data.capabilities = [...answer.data.capabilities, 'claimHost']; return answer; };
+const busy = id => ({ version: 1, id, ok: false, error: { code: 'HOST_BUSY', message: '' } });
+
+test('a host still closing is waited for, one second at a time, with nothing to see', async () => {
+  const { model, port, timers } = setup();
+  model.setSource('kakao-visible');
+  const connecting = model.connect();
+  port.receive(claimHello(port.sent.at(-1).id));
+  await settle();
+  for (let tries = 0; tries < 3; tries++) {
+    assert.equal(port.sent.at(-1).command, 'claimHost');
+    assert.equal(model.state.connection, 'connecting');
+    port.receive(busy(port.sent.at(-1).id));
+    await settle();
+    assert.deepEqual(timers.delays(), [1000]);
+    assert.equal(model.state.error, null);
+    timers.fire();
+    await settle();
+  }
+  port.receive({ version: 1, id: port.sent.at(-1).id, ok: true, data: { claimed: true } });
+  await connecting;
+  assert.equal(model.state.connection, 'connected');
+  assert.equal(model.state.error, null);
+});
+
+test('after eight tries the panel stops waiting and says another window has it', async () => {
+  const { model, port, timers } = setup();
+  model.setSource('kakao-visible');
+  const connecting = model.connect();
+  port.receive(claimHello(port.sent.at(-1).id));
+  await settle();
+  for (let tries = 0; tries < 8; tries++) {
+    port.receive(busy(port.sent.at(-1).id));
+    await settle();
+    if (tries < 7) { timers.fire(); await settle(); }
+  }
+  await connecting;
+  assert.equal(model.state.connection, 'offline');
+  assert.equal(model.state.error, 'HOST_BUSY');
+  assert.equal(port.sent.filter(request => request.command === 'claimHost').length, 8);
+});
+
+test('a host with no lock to claim connects as before', async () => {
+  const { model, port } = setup();
+  model.setSource('kakao-visible');
+  const connecting = model.connect();
+  port.receive(syncHello(port.sent.at(-1).id));
+  await connecting;
+  assert.equal(model.state.connection, 'connected');
+  assert.equal(port.sent.filter(request => request.command === 'claimHost').length, 0);
+});
+
+test('closing the panel while waiting ends the wait', async () => {
+  const { model, port, timers } = setup();
+  model.setSource('kakao-visible');
+  void model.connect();
+  port.receive(claimHello(port.sent.at(-1).id));
+  await settle();
+  port.receive(busy(port.sent.at(-1).id));
+  await settle();
+  model.disconnect();
+  const sent = port.sent.length;
+  timers.fire();
+  await settle();
+  assert.equal(port.sent.length, sent);
+  assert.equal(model.state.connection, 'offline');
+});

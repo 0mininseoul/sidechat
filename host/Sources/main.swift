@@ -20,11 +20,14 @@ let backgroundWork = DispatchGroup()
 let chatList = ChatListWalker()
 let rooms = RoomSession(chatList: chatList)
 let listReader = DeadlineReader<ChatSnapshot>()
+let hostLock = HostLock(path: hostLockPath())
 // Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read,
 // and puts the chat list back at its top.
 func finish(_ code: Int32) -> Never {
-    rooms.closeAll()
-    chatList.putBack()
+    if hostLock.held {
+        rooms.closeAll()
+        chatList.putBack()
+    }
     exit(code)
 }
 while true {
@@ -37,7 +40,13 @@ while true {
         guard budget.allow(at: ProcessInfo.processInfo.systemUptime) else { transport.writeResponse(errorResponse(.limit)); finish(65) }
         do {
             let request = try decodeRequest(payload)
+            if kakaoCommands.contains(request.command), !hostLock.acquire() {
+                guard transport.writeResponse(errorResponse(.hostBusy, id: request.id)) else { finish(74) }
+                continue
+            }
             switch request.command {
+            case "claimHost":
+                guard transport.writeResponse(successResponse(id: request.id, data: ["claimed": true])) else { finish(74) }
             case "hello":
                 let readOnly = writeCommands.isDisjoint(with: implementedCommands)
                 let data: [String: Any] = ["readOnly": readOnly, "capabilities": implementedCommands, "hostVersion": hostVersion, "minExtensionVersion": minimumExtensionVersion]

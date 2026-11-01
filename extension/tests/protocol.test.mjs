@@ -49,7 +49,10 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 16);
+  assert.equal(COMMANDS.length, 17);
+  assert.doesNotThrow(() => validateParams('claimHost', undefined));
+  assert.deepEqual(ok('claimHost', { claimed: true }).data, { claimed: true });
+  bad('claimHost', { claimed: false });
   assert.doesNotThrow(() => validateParams('hello', undefined));
   assert.doesNotThrow(() => validateParams('getChatPage', { offset: 36, limit: 20 }));
   for (const params of [undefined, { offset: -1, limit: 20 }, { offset: 0, limit: 0 }, { offset: 0, limit: 21 }, { offset: 1.5, limit: 20 }, { offset: 0 }]) {

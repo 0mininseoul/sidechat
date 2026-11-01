@@ -34,6 +34,7 @@ const errors = {
   TIMEOUT: '응답 시간이 초과되어 연결을 종료했어요. 다시 연결해 주세요.',
   INVALID_RESPONSE: '응답 형식을 확인할 수 없어 연결을 종료했어요.',
   AX_NOT_TRUSTED: '손쉬운 사용 권한이 아직 허용되지 않았어요. macOS 설정에서 직접 허용해 주세요.',
+  HOST_BUSY: '다른 창에서 사용 중이에요. 다 쓴 뒤 다시 연결해 주세요.',
   KAKAO_NOT_RUNNING: '실행 중인 카카오톡을 찾지 못했어요.',
   KAKAO_AMBIGUOUS: '카카오톡을 하나로 확인할 수 없어 멈췄어요.',
   WINDOW_UNAVAILABLE: '카카오톡 채팅 목록 창이 보이지 않아요. 창이 닫혀 있거나 최소화돼 있는지 확인해 주세요.',
@@ -294,7 +295,10 @@ if (live) {
   void resume({
     session,
     connect: () => model.connect(),
-    reopen: async (chat, connected) => { await openChat(chat, connected); return room.state; },
+    reopen: async (chat, connected) => {
+      await openChat(chat, connected);
+      return model.state.error === 'HOST_BUSY' ? { status: 'error', error: 'HOST_BUSY' } : room.state;
+    },
     leave: () => $('back').click(),
     keep: (chat, code) => {
       keptChat = chat;

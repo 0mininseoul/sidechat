@@ -3,6 +3,8 @@ import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index
 import { BridgeError, versionProblem } from './protocol.mjs';
 
 const PAGE_GAP_MS = 30;
+const HOST_BUSY_WAIT_MS = 1000;
+const HOST_BUSY_TRIES = 8;
 
 export class SidechatModel {
   #bridge;
@@ -71,6 +73,7 @@ export class SidechatModel {
       if (this.#disposed || generation !== this.#generation) return;
       const problem = versionProblem(hello, this.#extensionVersion);
       if (problem) throw new BridgeError(problem);
+      if (this.#state.source !== 'mock' && hello.capabilities.includes('claimHost') && !await this.#claim(generation)) return;
       this.#state.connection = 'connected';
       this.#state.capabilities = hello.capabilities;
       if (this.#state.source === 'mock') await this.#read('getMockChats', generation);
@@ -80,6 +83,20 @@ export class SidechatModel {
         this.#scheduleLive(0);
       }
     } catch (error) { this.#fail(error, generation); }
+  }
+
+  // A host that just lost its panel takes a few seconds to close its rooms, and a reopened panel simply waits for it.
+  async #claim(generation) {
+    for (let tries = 1; ; tries++) {
+      try {
+        await this.#bridge.request('claimHost');
+        return !this.#disposed && generation === this.#generation;
+      } catch (error) {
+        if (error?.code !== 'HOST_BUSY' || tries >= HOST_BUSY_TRIES) throw error;
+        await new Promise(resolve => this.#setTimer(resolve, HOST_BUSY_WAIT_MS));
+        if (this.#disposed || generation !== this.#generation) return false;
+      }
+    }
   }
 
   #syncsFullList() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('getChatPage'); }

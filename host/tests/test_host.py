@@ -1,7 +1,10 @@
+import fcntl
 import json
+import os
 import pathlib
 import struct
 import subprocess
+import tempfile
 import unittest
 
 HOST = pathlib.Path(__file__).resolve().parents[1]
@@ -55,7 +58,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper'],
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost'],
             'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
 
     def test_capture_settings_open_without_touching_the_system_in_tests(self):
@@ -95,6 +98,30 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(payload))
         self.assertEqual(code, 0)
         self.assertTrue(messages[0]['ok'])
+
+    def test_a_host_that_cannot_get_the_lock_leaves_kakaotalk_alone(self):
+        commands = ['hello', 'getVisibleChats', 'claimHost', 'getWallpaper', 'openCaptureSettings', 'getMockChats']
+        raw = b''.join(frame(self.request(id=f'test-{index}', command=command)) for index, command in enumerate(commands))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'nested', 'host.lock')
+            env = {**os.environ, 'SIDECHAT_TEST_LOCK': path}
+            os.mkdir(os.path.dirname(path))
+            with open(path, 'w') as holder:
+                fcntl.flock(holder, fcntl.LOCK_EX)
+                result = subprocess.run([str(self.binary), ORIGIN], input=raw, capture_output=True, timeout=8, env=env)
+                messages = decode_frames(result.stdout)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual([m.get('error', {}).get('code') == 'HOST_BUSY' for m in messages], [False, True, True, False, False, False])
+                self.assertTrue(all(messages[index]['ok'] for index in (0, 4, 5)))
+            result = subprocess.run([str(self.binary), ORIGIN], input=frame(self.request(command='claimHost')), capture_output=True, timeout=8, env=env)
+            self.assertEqual(decode_frames(result.stdout)[0]['data'], {'claimed': True})
+
+    def test_the_lock_folder_is_made_when_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'made', 'here', 'host.lock')
+            result = subprocess.run([str(self.binary), ORIGIN], input=frame(self.request(command='claimHost')), capture_output=True, timeout=8, env={**os.environ, 'SIDECHAT_TEST_LOCK': path})
+            self.assertEqual(decode_frames(result.stdout)[0]['data'], {'claimed': True})
+            self.assertTrue(os.path.exists(path))
 
     def test_every_listed_origin_is_allowed(self):
         messages, code = self.run_host(frame(self.request()), SECOND_ORIGIN)
