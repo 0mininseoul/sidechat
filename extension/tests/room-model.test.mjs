@@ -461,3 +461,19 @@ test('a window that stopped being the room ends the room and keeps the text', as
   assert.equal(room.state.draft, '보낼 글');
   assert.equal(room.state.sending.status, 'failed');
 });
+
+test('a read still under way when the room stops cannot open sending again', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  const read = deferred();
+  adapter.next.readRoom = [() => read.promise];
+  timers.fire();
+  await settle();
+  room.setDraft('보낼 글');
+  adapter.next.sendText = [() => Promise.reject(new BridgeError('ROOM_MISMATCH'))];
+  await room.send();
+  read.resolve({ messages: [message('a'), message('b')], atStart: false });
+  await settle();
+  assert.equal(room.state.canSend, false);
+  assert.equal(room.state.error, 'ROOM_MISMATCH');
+});

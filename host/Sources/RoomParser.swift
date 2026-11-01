@@ -92,7 +92,7 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let main = textAreas.first?.frame ?? imageFrames.dropFirst().reduce(imageFrames.first) { $0?.union($1) }
         let mine = (main?.midX ?? 0) > window.midX
         let sender: String? = mine ? nil : (profile ? names.first?.value : lastSender)
-        if !mine, let sender { lastSender = sender }
+        if !mine { lastSender = sender }
         let base = { (kind: String, text: String?, images: [Int]) -> RoomMessage in
             let frames = images.map { cells[$0].frame }
             let box = frames.dropFirst().reduce(frames.first ?? .null) { $0.union($1) }

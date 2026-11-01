@@ -13,7 +13,7 @@ let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
 let listCommands = ["getChatPage"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
-// Commands that never touch KakaoTalk and take no params.
+// Commands that take no params and change nothing in KakaoTalk.
 let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
 let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]

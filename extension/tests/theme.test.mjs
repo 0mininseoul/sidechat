@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readTheme, saveTheme } from '../src/theme.mjs';
 import { clock, renderTerminal, terminalLines } from '../src/terminal-view.mjs';
 
@@ -138,4 +139,25 @@ test('the wait for a room is a single line', () => {
   const container = document.createElement('div');
   renderTerminal(container, room([], { loading: true }), handlers(), new Set());
   assert.equal(words(container), '대화를 불러오고 있어요');
+});
+
+test('a photo someone has not read keeps its count, and an opened video says where it plays', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  const opened = new Set(['video-1']);
+  renderTerminal(container, room([message({ kind: 'photo', text: null, imageId: 'image-1', unreadCount: 2 }), message({ kind: 'video', text: null, imageId: 'video-1' })]), handlers(), opened);
+  assert.match(words(container), /\[사진\] \(2\)/);
+  assert.match(words(container), /재생은 카카오톡에서/);
+});
+
+test('the page sets a saved theme before anything is drawn', () => {
+  const html = readFileSync(new URL('../sidepanel.html', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('src/theme-boot.js') > 0 && html.indexOf('src/theme-boot.js') < html.indexOf('</head>'));
+  const script = readFileSync(new URL('../src/theme-boot.js', import.meta.url), 'utf8');
+  const root = { dataset: {} };
+  new Function('localStorage', 'document', script)({ getItem: key => (key === 'sidechat.theme' ? 'terminal' : null) }, { documentElement: root });
+  assert.equal(root.dataset.theme, 'terminal');
+  const other = { dataset: {} };
+  new Function('localStorage', 'document', script)({ getItem: () => { throw new Error('blocked'); } }, { documentElement: other });
+  assert.equal(other.dataset.theme, undefined);
 });

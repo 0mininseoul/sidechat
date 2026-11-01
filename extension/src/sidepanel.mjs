@@ -35,7 +35,7 @@ const session = chromeApi?.storage?.session;
 const attachErrors = { type: '사진만 보낼 수 있어요. (JPEG·PNG·HEIC·GIF·WebP)', size: '사진은 한 장에 20MB까지 보낼 수 있어요.', count: '한 번에 10장까지 보낼 수 있어요.' };
 const bannerActions = {
   accessibility: ['손쉬운 사용 설정 열기', () => { void bridge.request('openAccessibilitySettings').catch(() => {}); }],
-  reconnect: ['다시 연결', () => { $('conn').click(); }],
+  reconnect: ['다시 연결', () => { void connect(); }],
 };
 
 // Drawn from the code alone, and only when it changes, so a read every two seconds cannot take a button away mid-press.
@@ -95,7 +95,13 @@ function openChat(chat, ready) {
   requestAnimationFrame(() => $('message').focus({ preventScroll: true }));
   const draft = keptChat?.title === chat.title && keptChat.isSelf === chat.isSelf ? keptChat.draft : chat.draft;
   keptChat = null;
-  return room.open({ ...chat, draft, titleRows: titleRows(model.state.chats, chat.title, model.state.synced) }, ready);
+  const { chats, synced } = model.state;
+  return room.open({ ...chat, draft, titleRows: titleRows(chats, chat.title, synced) }, ready);
+}
+
+async function connect() {
+  await model.connect();
+  if (model.state.connection === 'connected') saveLive(localStorage, true);
 }
 
 function openLink(url) {
@@ -199,8 +205,7 @@ $('conn').addEventListener('click', async () => {
     void forgetLastRoom(session);
     return;
   }
-  await model.connect();
-  if (model.state.connection === 'connected') saveLive(localStorage, true);
+  await connect();
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
 $('diagnose').addEventListener('click', async () => {

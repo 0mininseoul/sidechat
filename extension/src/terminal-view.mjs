@@ -2,8 +2,8 @@ import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
 import { SENDING_TEXT, linkedText, photo } from './view-room.mjs';
 
-// The room as plain lines, for a screen someone else might glance at. No picture is drawn or even read until its
-// [사진] is pressed: a capture can move KakaoTalk's window, and the point of this view is to show nothing by default.
+// The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
+// is pressed. Date dividers are still read, since they show only a date.
 const NO_TIME = '--:--';
 
 export function clock(time) {
@@ -43,22 +43,24 @@ function toggle(label, key, opened, onChange) {
 
 function label(text) { return element('span', 'term-label', text); }
 
-function picture(line, room, handlers, opened, name) {
+function unread(message) { return message.unreadCount > 0 ? [element('span', 'term-dim', ` (${message.unreadCount})`)] : []; }
+
+function picture(line, room, handlers, opened, name, caption) {
   const { message } = line;
   const keys = message.images?.length ? message.images.map(image => image.imageId) : [message.imageId];
   const key = keys[0];
   const text = keys.length > 1 ? `[${name} ${keys.length}장]` : `[${name}]`;
   const row = element('div', 'term-line');
-  row.append(document.createTextNode(prefix(line)), key ? toggle(text, key, opened, handlers.onChange) : label(text));
+  row.append(document.createTextNode(prefix(line)), key ? toggle(text, key, opened, handlers.onChange) : label(text), ...unread(message));
   if (!opened.has(key)) return [row];
-  return [row, photo(message, room, handlers, '사진')];
+  return [row, photo(message, room, handlers, caption)];
 }
 
 function lineFor(line, room, handlers, opened) {
   const out = [];
   for (const part of messageParts(line.message)) {
-    if (part.type === 'photo') out.push(...picture(line, room, handlers, opened, '사진'));
-    else if (part.type === 'video') out.push(...picture(line, room, handlers, opened, '동영상'));
+    if (part.type === 'photo') out.push(...picture(line, room, handlers, opened, '사진', '사진'));
+    else if (part.type === 'video') out.push(...picture(line, room, handlers, opened, '동영상', '동영상 · 재생은 카카오톡에서'));
     else {
       const row = element('div', 'term-line');
       row.append(document.createTextNode(prefix(line)));
@@ -71,7 +73,7 @@ function lineFor(line, room, handlers, opened) {
         row.append(show);
       } else if (part.type === 'file') row.append(label(`[파일] ${part.name}`));
       else row.append(label('[카카오톡에서 확인]'));
-      if (line.message.unreadCount > 0) row.append(element('span', 'term-dim', ` (${line.message.unreadCount})`));
+      row.append(...unread(line.message));
       out.push(row);
     }
   }

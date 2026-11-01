@@ -99,6 +99,8 @@ enum RoomTests {
             check(parsed.first?.sender == nil, "a time in an unknown format is not a sender")
         }
         check(parseRoom([other(name: "13:05 모임", text: "합성", time: nil)], window: window).first?.sender == "13:05 모임", "a name with a time in it is still a name")
+        let stale = parseRoom([other(name: "합성", text: "첫째", time: nil), other(name: "13:05", text: "둘째", time: nil), RoomRow(cells: [n("AXImage", 58, 120, 143, 31), n("AXTextArea", 66, 127, 130, 16, value: "셋째")])], window: window)
+        check(stale.last?.sender == nil, "a dropped name does not hand the row after it to the person before")
         check(looksLikeTime("13:05") && looksLikeTime("AM 1:05") && !looksLikeTime("합성 13:05") && !looksLikeTime(nil), "only a bare time looks like one")
 
         check(windowIsRoom(title: "같은 이름 ", room: "같은 이름"), "spaces at the end of a window title do not make it another room")

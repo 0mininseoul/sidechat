@@ -128,7 +128,7 @@ export class RoomModel {
   async #poll(generation) {
     try {
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation || this.#halted) return;
       const merged = mergeThread(this.#state.messages, data.messages, 'bottom');
       const unread = this.#state.firstUnreadIndex;
       this.#set({ messages: merged.messages, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended, ...this.#timeCheck(merged.messages) });
