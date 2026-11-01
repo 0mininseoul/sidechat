@@ -1,4 +1,4 @@
-import { BridgeError, HOST_NAME, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, requestTimeout, validateParams, validateResponse } from './protocol.mjs';
+import { BridgeError, HOST_NAME, MAX_PHOTO_REQUEST, MAX_SMALL_REQUEST, disconnectCode, requestTimeout, validateParams, validateResponse } from './protocol.mjs';
 
 export { BridgeError, validateResponse };
 
@@ -55,8 +55,8 @@ export class NativeBridge {
       };
       this.#disconnectListener = () => {
         // Chrome requires lastError to be consumed; its contents never leave this adapter.
-        this.#consumeLastError();
-        if (this.#port === port) this.disconnect('DISCONNECTED');
+        const reason = this.#consumeLastError();
+        if (this.#port === port) this.disconnect(disconnectCode(reason));
       };
       port.onMessage.addListener(this.#messageListener);
       port.onDisconnect.addListener(this.#disconnectListener);

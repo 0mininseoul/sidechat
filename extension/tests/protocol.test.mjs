@@ -49,7 +49,9 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 17);
+  assert.equal(COMMANDS.length, 18);
+  assert.doesNotThrow(() => validateParams('openAccessibilitySettings', undefined));
+  assert.deepEqual(ok('openAccessibilitySettings', { opened: true }).data, { opened: true });
   assert.doesNotThrow(() => validateParams('claimHost', undefined));
   assert.deepEqual(ok('claimHost', { claimed: true }).data, { claimed: true });
   bad('claimHost', { claimed: false });

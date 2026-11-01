@@ -22,7 +22,7 @@
 
 **Request:** `{ "version": 1, "id": "sidechat-1", "command": "...", "params": { ... } }`
 - `id` matches `[A-Za-z0-9_-]{1,64}`.
-- `params` is required for `getChatPage` and room commands and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `getWallpaper` and `claimHost`.
+- `params` is required for `getChatPage` and room commands and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getWallpaper` and `claimHost`.
 - Unknown keys, wrong types and out-of-range values return `REQUEST_INVALID`.
 - Unknown commands return `COMMAND_UNSUPPORTED`. So do known commands this build has not implemented yet.
 - No arbitrary script, selector, app ID or raw input is accepted.
@@ -41,6 +41,7 @@
 | `sendPhotos` | `{roomToken, stageIds (1–10, unique), requestId}` |
 | `closeRoom` | `{roomToken, draft (0–10,000)}` |
 | `openCaptureSettings` | none. Sent only when the user asks; the host asks macOS to list it under Screen Recording and opens that settings page. It never touches KakaoTalk. |
+| `openAccessibilitySettings` | none. Sent only when the user presses the panel's button; the host shows the system request that lists it under Accessibility. It never touches KakaoTalk. |
 | `getWallpaper` | none. Never touches KakaoTalk. |
 
 All IDs and tokens use the request ID pattern.
@@ -82,6 +83,7 @@ All IDs and tokens use the request ID pattern.
 | `showInKakao` | `{shown: true}` |
 | `getLinkPreview` | `{url, title \| null, description \| null, siteName \| null, image \| null}` |
 | `openCaptureSettings` | `{opened: true}` |
+| `openAccessibilitySettings` | `{opened: true}` |
 | `getWallpaper` | `{mime: "image/jpeg", base64, width, height}` (the current desktop picture, at most 480 px on its long side) |
 | `sendMessage` | `{status: "sent" \| "unconfirmed" \| "draftChanged", draft}`; `draft` is non-null only when the status is `draftChanged` |
 | `stagePhoto` | `{stageId}` |

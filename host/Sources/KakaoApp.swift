@@ -142,3 +142,10 @@ enum KakaoApp {
         return copy(window as! AXUIElement, "AXFullScreen") as? Bool == true
     }
 }
+
+// Runs only when the user presses the panel's button: this system request is what puts the helper in the settings list.
+func requestAccessibility() {
+    #if !SIDECHAT_SYNTHETIC
+    _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    #endif
+}

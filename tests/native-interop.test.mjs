@@ -35,7 +35,7 @@ test('the built Swift host and extension validator interoperate on hello and moc
   assert.equal(responses[0].data.hostVersion, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
   assert.equal(responses[0].data.hostVersion, JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url))).version);
   assert.equal(versionProblem(responses[0].data, responses[0].data.hostVersion), null);
-  assert.deepEqual(responses[0].data.capabilities, ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost']);
+  assert.deepEqual(responses[0].data.capabilities, ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings']);
   assert.equal(responses[1].data.source, 'mock');
   assert.equal(responses[1].data.chats.length, 3);
   assert.deepEqual(responses[1].data.chats.map(chat => chat.id), ['mock-1', 'mock-2', 'mock-3']);

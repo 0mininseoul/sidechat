@@ -4,7 +4,7 @@ export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
-const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost'];
+const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings'];
 export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
@@ -25,6 +25,12 @@ export class BridgeError extends Error {
     this.name = 'BridgeError';
     this.code = code;
   }
+}
+
+// Chrome explains a lost host in English prose; only which case it was leaves here.
+export function disconnectCode(reason) {
+  if (/not found/i.test(reason ?? '')) return 'HOST_MISSING';
+  return /forbidden/i.test(reason ?? '') ? 'HOST_FORBIDDEN' : 'DISCONNECTED';
 }
 
 export function responseLimit(command) { return LIMITS[command] ?? 65536; }
@@ -117,6 +123,7 @@ const DATA = {
   closeRoom: d => objectWithKeys(d, ['closed']) && d.closed === true,
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
   claimHost: d => objectWithKeys(d, ['claimed']) && d.claimed === true,
+  openAccessibilitySettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
   getWallpaper: isImage,
 };
 

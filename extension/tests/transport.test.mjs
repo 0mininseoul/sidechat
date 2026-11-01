@@ -280,3 +280,12 @@ test('a waiting link preview is rejected on disconnect without being sent', asyn
   for (const reply of replies) await assert.rejects(reply, { code: 'DISCONNECTED' });
   assert.equal(port.sent.length, 2);
 });
+
+test('a host that is not installed is told apart from one that went away', async () => {
+  const port = portFixture();
+  const bridge = new NativeBridge({ connectNative: () => port, consumeLastError: () => 'Specified native messaging host not found.' });
+  bridge.connect();
+  const pending = bridge.request('hello');
+  port.terminate();
+  await assert.rejects(pending, { code: 'HOST_MISSING' });
+});

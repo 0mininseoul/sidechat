@@ -3,7 +3,8 @@ import { SidechatModel } from './model.mjs';
 import { RoomModel } from './room-model.mjs';
 import { createKakaoAdapter } from './kakao-adapter.mjs';
 import { shouldSend } from './compose.mjs';
-import { renderList } from './view-list.mjs';
+import { element, renderList } from './view-list.mjs';
+import { errorHelp } from './errors.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
@@ -17,7 +18,7 @@ const isPreview = !chromeApi?.runtime?.connectNative;
 const samples = isPreview ? await Promise.all([import('./mock-data.mjs'), import('./mock-room.mjs')]) : null;
 const bridge = new NativeBridge({
   connectNative: name => chromeApi.runtime.connectNative(name),
-  consumeLastError: () => { void chromeApi?.runtime?.lastError; },
+  consumeLastError: () => chromeApi?.runtime?.lastError?.message,
 });
 const manifest = chromeApi?.runtime?.getManifest?.();
 const model = new SidechatModel({ bridge, extensionVersion: manifest?.version, sampleChats: samples?.[0].offlineMockChats });
@@ -28,43 +29,28 @@ const roomAdapter = Object.fromEntries(Object.keys(kakao).map(name => [name, (..
 const room = new RoomModel({ adapter: roomAdapter, listModel: model });
 const session = chromeApi?.storage?.session;
 
-const errors = {
-  CONNECT_FAILED: '보조 프로그램에 연결할 수 없어요. 설치 상태를 확인한 뒤 다시 연결해 주세요.',
-  HOST_UPDATE_NEEDED: '보조 프로그램이 오래됐어요. 새 버전을 설치해 주세요.',
-  EXTENSION_UPDATE_NEEDED: manifest?.update_url ? '확장이 오래됐어요. 확장 업데이트를 기다려 주세요.' : '확장이 오래됐어요. 확장 관리 화면에서 다시 불러와 주세요.',
-  DISCONNECTED: '보조 프로그램과의 연결이 끊겼어요. 다시 연결해 주세요.',
-  TIMEOUT: '응답 시간이 초과되어 연결을 종료했어요. 다시 연결해 주세요.',
-  INVALID_RESPONSE: '응답 형식을 확인할 수 없어 연결을 종료했어요.',
-  AX_NOT_TRUSTED: '손쉬운 사용 권한이 아직 허용되지 않았어요. macOS 설정에서 직접 허용해 주세요.',
-  HOST_BUSY: '다른 창에서 사용 중이에요. 다 쓴 뒤 다시 연결해 주세요.',
-  KAKAO_NOT_RUNNING: '실행 중인 카카오톡을 찾지 못했어요.',
-  KAKAO_AMBIGUOUS: '카카오톡을 하나로 확인할 수 없어 멈췄어요.',
-  WINDOW_UNAVAILABLE: '카카오톡 채팅 목록 창이 보이지 않아요. 창이 닫혀 있거나 최소화돼 있는지 확인해 주세요.',
-  KAKAO_FULL_SCREEN: '전체 화면에서 카카오톡 창을 찾지 못했어요. 카카오톡 창이 열려 있는지 확인해 주세요.',
-  LIST_UNAVAILABLE: '카카오톡 창에서 채팅 목록을 찾지 못했어요.',
-  STRUCTURE_UNEXPECTED: '카카오톡 화면 구조를 확인할 수 없어 멈췄어요.',
-  AX_TIMEOUT: '카카오톡 화면을 읽는 시간이 초과됐어요.',
-  ORIGIN_DENIED: '이 확장의 연결이 허용되지 않았어요. 설치 정보를 확인해 주세요.',
-  REQUEST_LIMIT: '요청 한도에 도달했어요. 연결을 끊은 뒤 다시 연결해 주세요.',
-  RESPONSE_TOO_LARGE: '목록이 표시 가능한 크기를 넘었어요.',
-  ROOM_CHANGED: '목록이 바뀌었어요. 다시 눌러 주세요.',
-  ROOM_AMBIGUOUS: '같은 이름의 방이 여러 개라 열지 않았어요. 카카오톡에서 열어 주세요.',
-  ROOM_LIST_PENDING: '같은 이름의 방이 있는지 확인하고 있어요. 목록을 다 읽은 뒤 다시 눌러 주세요.',
-  ROOM_MISMATCH: '열었던 방과 창이 달라 보내지 않았어요. 목록에서 다시 열어 주세요.',
-  ROOM_UNAVAILABLE: '카카오톡 방 창을 찾을 수 없어요. 목록에서 다시 열어 주세요.',
-  ROOM_TOKEN_INVALID: '방 연결이 끝났어요. 목록에서 다시 열어 주세요.',
-  TIME_FORMAT_UNSUPPORTED: '이 시각 표시는 아직 지원하지 않아요. 시스템 설정에서 24시간제를 끄면 쓸 수 있어요.',
-  CAPTURE_DENIED: '사진을 보려면 화면 기록 권한이 필요해요.',
-  FOCUS_GUARD: '카카오톡이 앞으로 나와서 동작을 멈췄어요.',
-  KAKAO_INPUT_FOCUSED: '카카오톡 입력창에 포커스가 있어 방을 열지 않았어요. 카카오톡 채팅 목록을 한 번 눌러 주세요.',
-  SEND_BUSY: '앞 메시지를 보내는 중이에요.',
-  PHOTO_INVALID: '보낼 수 없는 사진이에요.',
-  PHOTO_TOO_LARGE: '사진이 너무 커요. 한 장에 20MB까지 보낼 수 있어요.',
-  REQUEST_TOO_LARGE: '보낼 내용이 너무 커요.',
-};
-const fallbackError = '보조 프로그램의 응답을 처리하지 못했어요. 연결 상태를 확인해 주세요.';
 const attachErrors = { type: '사진만 보낼 수 있어요. (JPEG·PNG·HEIC·GIF·WebP)', size: '사진은 한 장에 20MB까지 보낼 수 있어요.', count: '한 번에 10장까지 보낼 수 있어요.' };
-const message = code => (code ? errors[code] || fallbackError : '');
+const bannerActions = {
+  accessibility: ['손쉬운 사용 설정 열기', () => { void bridge.request('openAccessibilitySettings').catch(() => {}); }],
+  reconnect: ['다시 연결', () => { $('conn').click(); }],
+};
+
+// Drawn from the code alone, and only when it changes, so a read every two seconds cannot take a button away mid-press.
+function showError(banner, code, { actions = false } = {}) {
+  if ((banner.dataset.code ?? '') === (code ?? '')) return;
+  banner.dataset.code = code ?? '';
+  banner.hidden = !code;
+  banner.replaceChildren();
+  if (!code) return;
+  const help = errorHelp(code, { store: Boolean(manifest?.update_url) });
+  banner.append(element('span', null, help.text));
+  const action = actions && bannerActions[help.action];
+  if (!action) return;
+  const button = element('button', 'banner-action', action[0]);
+  button.type = 'button';
+  button.addEventListener('click', action[1]);
+  banner.append(button);
+}
 
 const LIST_STEP = 60;
 const count = number => number.toLocaleString('ko-KR');
@@ -113,8 +99,7 @@ function renderListView(state) {
   $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
   $('live').hidden = !(visible && connected);
   $('refresh').disabled = state.loading || (visible && !connected);
-  $('list-error').hidden = !state.error;
-  $('list-error').textContent = message(state.error);
+  showError($('list-error'), state.error, { actions: true });
   $('list-caption').textContent = !visible ? '직접 만든 예시' : syncing ? `${count(state.chats.length)}개 읽는 중` : state.synced ? '전체 목록' : '카카오톡 목록';
   const found = renderList($('rows'), state.chats, { query, limit: listLimit, onOpen: openChat });
   $('chat-count').textContent = count(state.rowCount ?? state.chats.length);
@@ -139,7 +124,7 @@ function renderRoom(state) {
     title.textContent = '방 열기는 보조 프로그램을 업데이트한 뒤 쓸 수 있어요.';
     box.append(title, document.createTextNode(unavailableChat.preview ?? ''));
     thread.replaceChildren(box);
-    $('room-error').hidden = true;
+    showError($('room-error'), null);
     $('message').disabled = true;
     $('send').disabled = true;
     $('attach').disabled = true;
@@ -147,8 +132,7 @@ function renderRoom(state) {
   }
   $('room-name').textContent = state.title;
   $('room-members').textContent = state.members ? String(state.members) : '';
-  $('room-error').hidden = !state.error;
-  $('room-error').textContent = message(state.error);
+  showError($('room-error'), state.error);
   $('older').hidden = !state.loadingOlder;
   const fromBottom = body.scrollHeight - body.scrollTop - body.clientHeight;
   const atBottom = fromBottom < 24;

@@ -63,7 +63,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s ease-out infinite; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
-.banner { margin: 4px 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); font-size: 12.5px; line-height: 1.5; }
+.banner { display: flex; align-items: center; gap: 10px; margin: 4px 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); font-size: 12.5px; line-height: 1.5; }
+.banner > span { flex: 1; min-width: 0; }
+.banner-action { flex-shrink: 0; border: 0; border-radius: 8px; padding: 4px 10px; background: color-mix(in srgb, var(--danger) 16%, transparent); color: inherit; font-size: 12px; font-weight: 600; }
+.banner-action:hover { background: color-mix(in srgb, var(--danger) 24%, transparent); }
 
 .p-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .section-label { display: flex; align-items: baseline; gap: 6px; padding: 8px 18px 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }

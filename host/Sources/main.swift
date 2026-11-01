@@ -54,6 +54,9 @@ while true {
             case "openCaptureSettings":
                 openCaptureSettings()
                 guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }
+            case "openAccessibilitySettings":
+                requestAccessibility()
+                guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }
             case "getWallpaper":
                 let response: [String: Any]
                 do { response = successResponse(id: request.id, data: try currentWallpaper()) }

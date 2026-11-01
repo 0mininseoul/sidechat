@@ -14,12 +14,12 @@ let listCommands = ["getChatPage"]
 let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that never touch KakaoTalk and take no params.
-let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost"]
+let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
 let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
 let minimumExtensionVersion = "0.1.2"

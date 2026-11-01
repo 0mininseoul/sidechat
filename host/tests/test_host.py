@@ -58,8 +58,12 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost'],
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings'],
             'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
+
+    def test_accessibility_request_stays_out_of_the_system_in_tests(self):
+        messages, _ = self.run_host(frame(self.request(command='openAccessibilitySettings')))
+        self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {'opened': True}}])
 
     def test_capture_settings_open_without_touching_the_system_in_tests(self):
         messages, _ = self.run_host(frame(self.request(command='openCaptureSettings')))
