@@ -83,23 +83,25 @@ final class RoomSession {
 
     private var dateTexts: [String: String] = [:]
 
+    // Moves an element that is off screen to the middle of the viewport and says whether it moved anything.
+    // AXScrollToVisible does not move KakaoTalk's table; only the scroll bar does.
+    private func centre(_ element: AXUIElement, area: AXUIElement, table: AXUIElement) -> Bool {
+        guard let viewport = KakaoApp.frame(area), let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
+              tableFrame.height > viewport.height, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) else { return false }
+        let value = centredScrollValue(element: frame, table: tableFrame, viewport: viewport)
+        return AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber) == .success
+    }
+
     // Captures one element of a room window (photo or date pill). A loaded element outside the viewport is not
-    // drawn, so the scroll bar centres it first (AXScrollToVisible does not move KakaoTalk's table) and returns after.
+    // drawn, so it is centred first and the room returns to its bottom after.
     private func capturedElement(token: String, id: String, inset: CGFloat) throws -> CGImage {
         let (application, _) = try app()
         let (window, element) = try element(token: token, id: id)
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
               let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
-        var scrolled = false
-        if let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
-           let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute), tableFrame.height > viewport.height {
-            let top = frame.minY - tableFrame.minY - (viewport.height - frame.height) / 2
-            let value = min(max(top / (tableFrame.height - viewport.height), 0), 1)
-            try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber) }
-            Thread.sleep(forTimeInterval: 0.25)
-            scrolled = true
-        }
+        let scrolled = try guardian.run { centre(element, area: area, table: table) }
+        if scrolled { Thread.sleep(forTimeInterval: 0.25) }
         defer {
             if scrolled, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
                 _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber)
@@ -127,7 +129,8 @@ final class RoomSession {
         let (application, _) = try app()
         let (window, element) = try element(token: token, id: itemId)
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
-        showInKakao(window: window, element: element, pid: application.processIdentifier)
+        if let (area, table) = messageTable(of: window) { _ = centre(element, area: area, table: table) }
+        bringForward(window: window, pid: application.processIdentifier)
         return ["shown": true]
     }
 

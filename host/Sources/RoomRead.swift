@@ -33,6 +33,12 @@ func decodePart(_ values: [AnyObject]) -> PartValues? {
 
 func bottomRowRange(count: Int) -> Range<Int> { max(0, count - bottomRows)..<count }
 
+// Where the scroll bar has to sit for an element to end up in the middle of the viewport.
+func centredScrollValue(element: CGRect, table: CGRect, viewport: CGRect) -> Double {
+    let top = element.minY - table.minY - (viewport.height - element.height) / 2
+    return Double(min(max(top / (table.height - viewport.height), 0), 1))
+}
+
 // Rows for an 'older' read: the batch above the oldest row already delivered, plus a few delivered rows so the
 // extension can line the two reads up. Without a known oldest row every loaded row is read.
 func olderRowRange(oldest: Int?, count: Int) -> Range<Int> {

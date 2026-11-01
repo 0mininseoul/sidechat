@@ -67,6 +67,11 @@ enum RoomTests {
         let numbered = RoomRow(cells: [n("AXButton", 14, 2300, 36, 36, description: true), n("AXStaticText", 60, 2300, 40, 18, value: "3 오후반"),
                                        n("AXImage", 58, 2320, 143, 31), n("AXTextArea", 66, 2327, 130, 16, value: "이름")])
         ParserTests.check(parseRoom([numbered], window: window).first?.sender == "3 오후반", "a name starting with a number stays a name")
+        let tableBox = CGRect(x: 0, y: -1400, width: 360, height: 2000)
+        let viewBox = CGRect(x: 0, y: 100, width: 360, height: 500)
+        ParserTests.check(abs(centredScrollValue(element: CGRect(x: 0, y: -400, width: 200, height: 100), table: tableBox, viewport: viewBox) - 800.0 / 1500.0) < 0.0001, "an element is centred by the scroll bar")
+        ParserTests.check(centredScrollValue(element: CGRect(x: 0, y: -1390, width: 200, height: 100), table: tableBox, viewport: viewBox) == 0, "an element near the top stops at the top")
+        ParserTests.check(centredScrollValue(element: CGRect(x: 0, y: 550, width: 200, height: 40), table: tableBox, viewport: viewBox) == 1, "an element near the bottom stops at the bottom")
         ParserTests.check(more[4].kind == "unknown" && more[4].sender == "합성 친구", "unknown row is reported, not guessed")
         let box = more[1]
         let json = messageJSON(box, imageIds: ["a", "b", "c"], itemId: "a")
