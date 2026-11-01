@@ -91,7 +91,7 @@ test('no session storage, a failed read or a broken entry only means no room', a
   assert.equal(await readLastRoom(session), null);
 });
 
-function resumeFixture({ room = chat, reopened = true } = {}) {
+function resumeFixture({ room = chat, reopened = { status: 'open', error: null } } = {}) {
   const session = sessionFixture();
   if (room) session.stored.room = room;
   const calls = [];
@@ -101,6 +101,7 @@ function resumeFixture({ room = chat, reopened = true } = {}) {
     connect: () => { calls.push('connect'); return connected; },
     reopen: async (last, ready) => { calls.push(['reopen', last.id, ready === connected]); return reopened; },
     leave: () => { calls.push('leave'); },
+    keep: (last, code) => { calls.push(['keep', last.id, code]); },
   }) };
 }
 
@@ -117,7 +118,15 @@ test('the last room is reopened on the connection being made', async () => {
 });
 
 test('a room that cannot be reopened leaves the list showing', async () => {
-  const { calls, run } = resumeFixture({ reopened: false });
+  const { calls, run } = resumeFixture({ reopened: { status: 'error', error: 'ROOM_CHANGED' } });
   await run();
   assert.deepEqual(calls, ['connect', ['reopen', chat.id, true], 'leave']);
 });
+
+for (const code of ['ROOM_LIST_PENDING', 'HOST_BUSY']) {
+  test(`a room held up by ${code} stays remembered with its text`, async () => {
+    const { calls, run } = resumeFixture({ reopened: { status: 'error', error: code } });
+    await run();
+    assert.deepEqual(calls, ['connect', ['reopen', chat.id, true], ['keep', chat.id, code]]);
+  });
+}

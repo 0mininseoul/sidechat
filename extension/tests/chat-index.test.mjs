@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, findRooms, mergeTop } from '../src/chat-index.mjs';
+import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, findRooms, mergeTop, titleRows } from '../src/chat-index.mjs';
 
 const room = (title, row = 0, more = {}) => ({ id: `visible-s-${row}`, title, preview: null, time: null, unreadCount: 0, isSelf: false, ...more });
 const rooms = (...titles) => titles.map((title, row) => room(title, row));
@@ -88,4 +88,12 @@ test('search finds the self chat by what KakaoTalk calls it', () => {
 
 test('an empty search shows every room', () => {
   assert.equal(findRooms(rooms('가', '나'), '  ').length, 2);
+});
+
+test('the rooms sharing a name are only counted once the whole list is read', () => {
+  const chats = rooms('같은 이름', '다른 이름', '같은 이름');
+  assert.equal(titleRows(chats, '같은 이름', true), 2);
+  assert.equal(titleRows(chats, '다른 이름', true), 1);
+  assert.equal(titleRows(chats, '같은 이름', false), null);
+  assert.equal(titleRows(chats, '없는 이름', true), null);
 });

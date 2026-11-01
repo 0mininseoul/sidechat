@@ -94,10 +94,21 @@ enum RoomTests {
         check(!safeToPressReturn(focusedRole: "AXSearchField", inListWindow: true), "Return refused on the search field")
         check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
 
+        check(windowIsRoom(title: "같은 이름 ", room: "같은 이름"), "spaces at the end of a window title do not make it another room")
+        check(windowIsRoom(title: "같은 이름".decomposedStringWithCanonicalMapping, room: "같은 이름"), "decomposed Hangul is the same room")
+        check(!windowIsRoom(title: "다른 이름", room: "같은 이름"), "another title is another room")
+        check(!windowIsRoom(title: nil, room: "같은 이름"), "a window with no title is not the room")
+        check(!windowIsRoom(title: "", room: "같은 이름"), "a window with an empty title is not the room")
+        check((try? checkReuse(titleRows: 1)) != nil, "an open window is used when one room has the name")
+        do { try checkReuse(titleRows: 2); check(false, "an open window is refused when rooms share the name") }
+        catch let error as HostError { check(error.code == "ROOM_AMBIGUOUS", "an open window is refused when rooms share the name") }
+        do { try checkReuse(titleRows: nil); check(false, "an open window waits for the whole list") }
+        catch let error as HostError { check(error.code == "ROOM_LIST_PENDING", "an open window waits for the whole list") }
+
         var registry = RoomRegistry<NSObject>()
-        let token = registry.add(NSObject())
+        let token = registry.add(NSObject(), title: "합성")
         check(token.range(of: "\\A[A-Za-z0-9_-]{16,64}\\z", options: .regularExpression) != nil, "tokens use the request ID alphabet")
-        check((try? registry.entry(token)) != nil, "token resolves")
+        check((try? registry.entry(token))?.title == "합성", "token resolves to the room it was opened for")
         do { _ = try registry.entry("unknown-token-000"); check(false, "unknown token refused") }
         catch let error as HostError { check(error.code == "ROOM_TOKEN_INVALID", "unknown token refused") }
 

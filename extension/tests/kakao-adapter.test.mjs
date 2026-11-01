@@ -10,7 +10,8 @@ function recordingBridge() {
 test('adapter maps each room action to one protocol command', async () => {
   const bridge = recordingBridge();
   const kakao = createKakaoAdapter(bridge);
-  await kakao.openRoom({ id: 'visible-s-0', title: '합성', preview: '미리보기', time: null, unreadCount: 3 });
+  await kakao.openRoom({ id: 'visible-s-0', title: '합성', preview: '미리보기', time: null, unreadCount: 3, titleRows: 2 });
+  await kakao.openRoom({ id: 'visible-s-1', title: '합성', preview: null, time: null, unreadCount: 0 });
   await kakao.readRoom('tok', 'older');
   await kakao.getImage('tok', 'img');
   await kakao.showInKakao('tok', 'item');
@@ -19,7 +20,8 @@ test('adapter maps each room action to one protocol command', async () => {
   await kakao.closeRoom('tok', '초안');
   await kakao.openCaptureSettings();
   assert.deepEqual(bridge.calls, [
-    ['openRoom', { chatId: 'visible-s-0', title: '합성', preview: '미리보기', time: null }],
+    ['openRoom', { chatId: 'visible-s-0', title: '합성', preview: '미리보기', time: null, titleRows: 2 }],
+    ['openRoom', { chatId: 'visible-s-1', title: '합성', preview: null, time: null, titleRows: null }],
     ['getRoomMessages', { roomToken: 'tok', position: 'older' }],
     ['getRoomImage', { roomToken: 'tok', imageId: 'img' }],
     ['showInKakao', { roomToken: 'tok', itemId: 'item' }],

@@ -41,9 +41,16 @@ export async function forgetLastRoom(session) {
   try { await session.remove([ROOM_KEY, DRAFT_KEY]); } catch { /* It is gone with the browser session anyway. */ }
 }
 
+// These say to try again later, not that the room is gone, so the room and its text stay remembered.
+const KEPT_ROOM_ERRORS = new Set(['ROOM_LIST_PENDING', 'HOST_BUSY']);
+
 // Connects, then goes back into the last room. A room that cannot be opened again leaves the list showing.
-export async function resume({ session, connect, reopen, leave }) {
+export async function resume({ session, connect, reopen, leave, keep }) {
   const chat = await readLastRoom(session);
   const connected = connect();
-  if (chat && !await reopen(chat, connected)) leave();
+  if (!chat) return;
+  const room = await reopen(chat, connected);
+  if (room.status !== 'error') return;
+  if (KEPT_ROOM_ERRORS.has(room.error)) keep(chat, room.error);
+  else leave();
 }

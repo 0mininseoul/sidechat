@@ -31,14 +31,15 @@ final class RoomSession {
         return nil
     }
 
-    func open(chatId: String, title: String, preview: String?, time: String?, sessionID: String) throws -> [String: Any] {
+    func open(chatId: String, title: String, preview: String?, time: String?, titleRows: Int?, sessionID: String) throws -> [String: Any] {
         let (application, app) = try app()
         let list = try KakaoApp.listWindow(app)
         let before = KakaoApp.windows(app)
-        let sameTitle = before.filter { !KakaoApp.isList($0) && KakaoApp.string($0, kAXTitleAttribute) == title }
+        let sameTitle = before.filter { !KakaoApp.isList($0) && windowIsRoom(title: KakaoApp.string($0, kAXTitleAttribute), room: title) }
         guard sameTitle.count <= 1 else { throw HostError.roomAmbiguous }
         let window: AXUIElement
         if let existing = sameTitle.first {
+            try checkReuse(titleRows: titleRows)
             window = existing
         } else {
             _ = AXUIElementSetAttributeValue(list, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -59,12 +60,26 @@ final class RoomSession {
                 }
                 throw HostError.roomUnavailable
             }
+            // A new window takes a moment to get its title.
+            guard whenAppears(timeout: 1, interval: 0.05, find: { isRoom(window, title) ? true : nil }) != nil else {
+                pressClose(window)
+                throw HostError.roomMismatch
+            }
         }
         _ = waitUntilSteady(attempts: 10, interval: 0.1) { messageTable(of: window).map { KakaoApp.children($0.table).count } ?? 0 }
-        let token = registry.add(window)
+        let token = registry.add(window, title: title)
         let draft = input(of: window).flatMap { KakaoApp.string($0, kAXValueAttribute) } ?? ""
         return ["roomToken": token, "title": title, "members": NSNull(),
                 "draft": String(String.UnicodeScalarView(draft.unicodeScalars.prefix(10_000)))]
+    }
+
+    private func isRoom(_ window: AXUIElement, _ title: String) -> Bool {
+        windowIsRoom(title: KakaoApp.string(window, kAXTitleAttribute), room: title)
+    }
+
+    private func pressClose(_ window: AXUIElement) {
+        guard let button = KakaoApp.copy(window, kAXCloseButtonAttribute) else { return }
+        _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
     }
 
     private func id(for element: AXUIElement, token: String) -> String {
@@ -161,7 +176,7 @@ final class RoomSession {
 
     func sendText(token: String, text: String, draftAtOpen: String) throws -> [String: Any] {
         let (application, app) = try app()
-        let window = try window(token: token)
+        let window = try sendWindow(token: token)
         guard let field = input(of: window) else { throw HostError.roomUnavailable }
         let current = KakaoApp.string(field, kAXValueAttribute) ?? ""
         guard draftUnchanged(current: current, draftAtOpen: draftAtOpen) else {
@@ -217,7 +232,7 @@ final class RoomSession {
             return png
         }
         let (_, app) = try app()
-        let window = try window(token: token)
+        let window = try sendWindow(token: token)
         guard let field = input(of: window) else { throw HostError.roomUnavailable }
         let before = try mine(token: token, kind: "photo").count
         _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -238,6 +253,13 @@ final class RoomSession {
             Thread.sleep(forTimeInterval: 0.3)
         } while Date() < deadline
         return ["status": "unconfirmed"]
+    }
+
+    // What is about to be sent goes nowhere unless this window is still the room the panel shows.
+    private func sendWindow(token: String) throws -> AXUIElement {
+        let window = try window(token: token)
+        guard isRoom(window, try registry.entry(token).title) else { throw HostError.roomMismatch }
+        return window
     }
 
     func window(token: String) throws -> AXUIElement {
@@ -334,17 +356,14 @@ final class RoomSession {
             _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)
         }
         // The window closes even if it was already open: an open room window keeps marking messages read.
-        if let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
-            _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
-        }
+        pressClose(entry.window)
         return ["closed": true]
     }
 
     func closeAll() {
         for token in Array(registry.entries.keys) {
-            guard let entry = try? registry.entry(token),
-                  let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) else { continue }
-            _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+            guard let entry = try? registry.entry(token) else { continue }
+            pressClose(entry.window)
         }
     }
 

@@ -120,8 +120,11 @@ class HostTests(unittest.TestCase):
         self.assertEqual(messages[0]['error']['code'], 'REQUEST_TOO_LARGE')
 
     def test_params_required_and_forbidden(self):
-        room = {'chatId': 'visible-s-0', 'title': '합성', 'preview': None, 'time': None}
+        room = {'chatId': 'visible-s-0', 'title': '합성', 'preview': None, 'time': None, 'titleRows': None}
+        unnumbered = {key: value for key, value in room.items() if key != 'titleRows'}
         cases = [(self.request(command='openRoom'), 'REQUEST_INVALID'),
+                 (self.request(command='openRoom', params=unnumbered), 'REQUEST_INVALID'),
+                 (self.request(command='openRoom', params=dict(room, titleRows=0)), 'REQUEST_INVALID'),
                  (self.request(command='openRoom', params=dict(room, extra=1)), 'REQUEST_INVALID'),
                  (self.request(command='getRoomMessages', params={'roomToken': 'abcDEF0123456789', 'position': 'top'}), 'REQUEST_INVALID'),
                  (self.request(command='getLinkPreview', params={'url': 'file:///etc/hosts'}), 'REQUEST_INVALID'),

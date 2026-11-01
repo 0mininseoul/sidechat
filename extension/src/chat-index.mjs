@@ -39,6 +39,11 @@ export function appendPage(chats, page) {
   return numbered([...chats, ...page.slice(repeatedRows(chats, page))]);
 }
 
+// How many rooms have this name, known only once the whole list has been read.
+export function titleRows(chats, title, synced) {
+  return synced ? chats.filter(chat => chat.title === title).length || null : null;
+}
+
 export function findRooms(chats, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) return chats;

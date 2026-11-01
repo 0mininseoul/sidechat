@@ -87,7 +87,7 @@ while true {
                     let p = request.params
                     let data: [String: Any]
                     switch request.command {
-                    case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, preview: p["preview"] as? String, time: p["time"] as? String, sessionID: sessionID)
+                    case "openRoom": data = try rooms.open(chatId: p["chatId"] as! String, title: p["title"] as! String, preview: p["preview"] as? String, time: p["time"] as? String, titleRows: wholeNumber(p["titleRows"]), sessionID: sessionID)
                     case "getRoomMessages": data = try rooms.read(token: p["roomToken"] as! String, position: p["position"] as! String)
                     case "getRoomImage": data = try rooms.image(token: p["roomToken"] as! String, imageId: p["imageId"] as! String)
                     case "getRoomDate": data = try rooms.date(token: p["roomToken"] as! String, itemId: p["itemId"] as! String)

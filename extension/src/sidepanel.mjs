@@ -9,6 +9,7 @@ import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
 import { forgetLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from './resume.mjs';
+import { titleRows } from './chat-index.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
@@ -42,6 +43,8 @@ const errors = {
   RESPONSE_TOO_LARGE: '목록이 표시 가능한 크기를 넘었어요.',
   ROOM_CHANGED: '목록이 바뀌었어요. 다시 눌러 주세요.',
   ROOM_AMBIGUOUS: '같은 이름의 방이 여러 개라 열지 않았어요. 카카오톡에서 열어 주세요.',
+  ROOM_LIST_PENDING: '같은 이름의 방이 있는지 확인하고 있어요. 목록을 다 읽은 뒤 다시 눌러 주세요.',
+  ROOM_MISMATCH: '열었던 방과 창이 달라 보내지 않았어요. 목록에서 다시 열어 주세요.',
   ROOM_UNAVAILABLE: '카카오톡 방 창을 찾을 수 없어요. 목록에서 다시 열어 주세요.',
   ROOM_TOKEN_INVALID: '방 연결이 끝났어요. 목록에서 다시 열어 주세요.',
   CAPTURE_DENIED: '사진을 보려면 화면 기록 권한이 필요해요.',
@@ -63,6 +66,7 @@ let query = '';
 let listLimit = LIST_STEP;
 let unavailableChat = null;
 let lastFirstKey = null;
+let keptChat = null;
 
 const canOpenRooms = () => model.state.source === 'mock' || (model.state.connection === 'connected' && model.state.capabilities.includes('openRoom'));
 
@@ -83,7 +87,9 @@ function openChat(chat, ready) {
   unavailableChat = null;
   if (model.state.source !== 'mock') void saveLastRoom(session, chat);
   requestAnimationFrame(() => $('message').focus({ preventScroll: true }));
-  return room.open(chat, ready);
+  const draft = keptChat?.title === chat.title && keptChat.isSelf === chat.isSelf ? keptChat.draft : chat.draft;
+  keptChat = null;
+  return room.open({ ...chat, draft, titleRows: titleRows(model.state.chats, chat.title, model.state.synced) }, ready);
 }
 
 function rememberLive() {
@@ -284,7 +290,13 @@ if (live) {
   void resume({
     session,
     connect: () => model.connect(),
-    reopen: async (chat, connected) => { await openChat(chat, connected); return room.state.status !== 'error'; },
+    reopen: async (chat, connected) => { await openChat(chat, connected); return room.state; },
     leave: () => $('back').click(),
+    keep: (chat, code) => {
+      keptChat = chat;
+      showRoom(false);
+      void room.close();
+      model.showError(code);
+    },
   });
 }

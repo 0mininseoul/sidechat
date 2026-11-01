@@ -124,6 +124,21 @@ func roomRows(title: String, preview: String?, time: String?, in chats: [Chat]) 
     return (exact.first, named)
 }
 
+// A window is the room only if its title is the room's name (spec 6.7). The title and the list row can differ in how
+// Hangul is composed and in spaces at the ends, never in the name itself.
+func windowIsRoom(title: String?, room: String) -> Bool {
+    let name = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping }
+    guard let title, !name(room).isEmpty else { return false }
+    return name(title) == name(room)
+}
+
+// An open window says only what its room is called, and many rooms share a name, so it is used only when the whole
+// list shows one room with that name.
+func checkReuse(titleRows: Int?) throws {
+    guard let titleRows else { throw HostError.roomListPending }
+    guard titleRows == 1 else { throw HostError.roomAmbiguous }
+}
+
 // Return opens the selected list row only when KakaoTalk's focus is in the list window and not on any text input;
 // a Return that reached a room input would send its text.
 func safeToPressReturn(focusedRole: String?, inListWindow: Bool) -> Bool {
@@ -134,14 +149,15 @@ func safeToPressReturn(focusedRole: String?, inListWindow: Bool) -> Bool {
 struct RoomRegistry<Window> {
     struct Entry {
         let window: Window
+        let title: String
     }
     private(set) var entries: [String: Entry] = [:]
 
-    mutating func add(_ window: Window) -> String {
+    mutating func add(_ window: Window, title: String) -> String {
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         var token: String
         repeat { token = String((0..<24).map { _ in alphabet.randomElement()! }) } while entries[token] != nil
-        entries[token] = Entry(window: window)
+        entries[token] = Entry(window: window, title: title)
         return token
     }
     func entry(_ token: String) throws -> Entry {

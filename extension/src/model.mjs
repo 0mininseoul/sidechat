@@ -203,6 +203,13 @@ export class SidechatModel {
     await this.#read(this.#state.source === 'mock' ? 'getMockChats' : 'getVisibleChats', generation);
   }
 
+  // Something that is not a list read went wrong; the next good read clears it like any other.
+  showError(code) {
+    if (this.#disposed) return;
+    this.#state.error = code;
+    this.#emit();
+  }
+
   select(id) {
     if (this.#disposed || !this.#state.chats.some(chat => chat.id === id)) return;
     this.#state.selectedId = id;

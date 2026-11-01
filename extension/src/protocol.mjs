@@ -62,8 +62,8 @@ const isHttpUrl = value => typeof value === 'string' && value.length <= 2048 && 
 const PARAMS = {
   getChatPage: p => objectWithKeys(p, ['offset', 'limit']) && isCount(p.offset, false)
     && isSize(p.limit) && p.limit <= MAX_PAGE_ROOMS,
-  openRoom: p => objectWithKeys(p, ['chatId', 'title', 'preview', 'time']) && codePoints(p.chatId, 128, { allowEmpty: false }) && codePoints(p.title, 500, { allowEmpty: false })
-    && codePoints(p.preview, 4000, { nullable: true }) && codePoints(p.time, 100, { nullable: true }),
+  openRoom: p => objectWithKeys(p, ['chatId', 'title', 'preview', 'time', 'titleRows']) && codePoints(p.chatId, 128, { allowEmpty: false }) && codePoints(p.title, 500, { allowEmpty: false })
+    && codePoints(p.preview, 4000, { nullable: true }) && codePoints(p.time, 100, { nullable: true }) && (p.titleRows === null || isSize(p.titleRows)),
   getRoomMessages: p => objectWithKeys(p, ['roomToken', 'position']) && isId(p.roomToken) && ['bottom', 'older'].includes(p.position),
   getRoomImage: p => objectWithKeys(p, ['roomToken', 'imageId']) && isId(p.roomToken) && isId(p.imageId),
   showInKakao: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),

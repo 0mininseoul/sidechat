@@ -48,6 +48,8 @@ struct HostError: Error {
     static let requestLarge = HostError(code: "REQUEST_TOO_LARGE", message: "Request exceeds the size limit for its command.")
     static let roomChanged = HostError(code: "ROOM_CHANGED", message: "The chat list changed before the room could be opened.")
     static let roomAmbiguous = HostError(code: "ROOM_AMBIGUOUS", message: "More than one room matches; nothing was opened.")
+    static let roomListPending = HostError(code: "ROOM_LIST_PENDING", message: "The room's window is open, but the whole list is needed to tell it from others with its name.")
+    static let roomMismatch = HostError(code: "ROOM_MISMATCH", message: "The window's title is not the room's name; nothing was sent.")
     static let roomUnavailable = HostError(code: "ROOM_UNAVAILABLE", message: "The room window is no longer available.")
     static let roomToken = HostError(code: "ROOM_TOKEN_INVALID", message: "Unknown room token.")
     static let captureDenied = HostError(code: "CAPTURE_DENIED", message: "Screen recording permission has not been granted.")
@@ -115,8 +117,9 @@ func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
         guard keys(["offset", "limit"]), let offset = wholeNumber(params["offset"]), let limit = wholeNumber(params["limit"]) else { return false }
         return offset >= 0 && (1...maximumPageRooms).contains(limit)
     case "openRoom":
-        return keys(["chatId", "title", "preview", "time"]) && isText(params["chatId"], max: 128, allowEmpty: false) && isText(params["title"], max: 500, allowEmpty: false)
+        return keys(["chatId", "title", "preview", "time", "titleRows"]) && isText(params["chatId"], max: 128, allowEmpty: false) && isText(params["title"], max: 500, allowEmpty: false)
             && (params["preview"] is NSNull || isText(params["preview"], max: 4_000)) && (params["time"] is NSNull || isText(params["time"], max: 100))
+            && (params["titleRows"] is NSNull || (wholeNumber(params["titleRows"]) ?? 0) >= 1)
     case "getRoomMessages":
         return keys(["roomToken", "position"]) && isIdentifier(params["roomToken"]) && ["bottom", "older"].contains(params["position"] as? String ?? "")
     case "getRoomImage":

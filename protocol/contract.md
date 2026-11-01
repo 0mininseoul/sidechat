@@ -30,7 +30,7 @@
 | Command | params |
 |---|---|
 | `getChatPage` | `{offset (≥ 0), limit (1–20)}` |
-| `openRoom` | `{chatId (1–128), title (1–500), preview (≤ 4,000) \| null, time (≤ 100) \| null}` |
+| `openRoom` | `{chatId (1–128), title (1–500), preview (≤ 4,000) \| null, time (≤ 100) \| null, titleRows (≥ 1) \| null}` |
 | `getRoomMessages` | `{roomToken, position: "bottom" \| "older"}` |
 | `getRoomImage` | `{roomToken, imageId}` |
 | `getRoomDate` | `{roomToken, itemId}` |
@@ -69,6 +69,8 @@ All IDs and tokens use the request ID pattern.
 
 **Opening a room:** the host looks at the row in `chatId`, then the top of the list, then the screens around that row, for the row with the same `title`, `preview` and `time`. If none has all three, one row with the name is opened (a new message changes the preview); more than one is `ROOM_AMBIGUOUS` and none is `ROOM_CHANGED`.
 
+**Which window is the room:** `titleRows` is how many rows of the whole list carry `title`, or `null` until the whole list has been read. A window already open with that title is used only when `titleRows` is 1; 2 or more is `ROOM_AMBIGUOUS`, `null` is `ROOM_LIST_PENDING`. A newly opened window whose title is not `title` is closed and reported as `ROOM_MISMATCH`, and `sendMessage` and `sendPhotos` check the title again first and return `ROOM_MISMATCH` without touching the input. Titles compare after trimming spaces and composing Hangul.
+
 **Room data**
 
 | Command | Data |
@@ -99,7 +101,7 @@ A `date` message has no text; its `itemId` can be passed to `getRoomDate`.
 
 An `emoticon` message carries the text sent with the emoticon in `text`, or `null` if it was sent alone. The emoticon picture is never sent; `itemId` lets the extension ask KakaoTalk to show it.
 
-**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_IN_USE`, `KAKAO_INPUT_FOCUSED`, `KAKAO_FULL_SCREEN`, `REQUEST_TOO_LARGE`. `KAKAO_FULL_SCREEN` (also for list reads) means KakaoTalk's list window could not be found on any Space while the front window is full screen. `WALLPAPER_UNAVAILABLE` means the desktop picture could not be read; the panel keeps what it has. `KAKAO_IN_USE` means a capture would have to scroll a window while KakaoTalk is in front; the panel tries again later.
+**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_LIST_PENDING`, `ROOM_MISMATCH`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_IN_USE`, `KAKAO_INPUT_FOCUSED`, `KAKAO_FULL_SCREEN`, `REQUEST_TOO_LARGE`. `KAKAO_FULL_SCREEN` (also for list reads) means KakaoTalk's list window could not be found on any Space while the front window is full screen. `WALLPAPER_UNAVAILABLE` means the desktop picture could not be read; the panel keeps what it has. `KAKAO_IN_USE` means a capture would have to scroll a window while KakaoTalk is in front; the panel tries again later.
 
 **Rate limit:** at most 600 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds and puts the chat list back at its top.
 

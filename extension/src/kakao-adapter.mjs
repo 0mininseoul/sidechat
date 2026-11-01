@@ -13,7 +13,7 @@ async function toBase64(blob) {
 
 export function createKakaoAdapter(bridge) {
   return {
-    openRoom: chat => bridge.request('openRoom', { chatId: chat.id, title: chat.title, preview: chat.preview, time: chat.time }),
+    openRoom: chat => bridge.request('openRoom', { chatId: chat.id, title: chat.title, preview: chat.preview, time: chat.time, titleRows: chat.titleRows ?? null }),
     readRoom: (roomToken, position) => bridge.request('getRoomMessages', { roomToken, position }),
     getImage: (roomToken, imageId) => bridge.request('getRoomImage', { roomToken, imageId }),
     showInKakao: (roomToken, itemId) => bridge.request('showInKakao', { roomToken, itemId }),
