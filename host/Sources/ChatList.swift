@@ -49,10 +49,6 @@ final class ChatListWalker: @unchecked Sendable {
     private func noteScrolled(_ value: Bool) { lock.lock(); scrolled = value; lock.unlock() }
     private var isScrolled: Bool { lock.lock(); defer { lock.unlock() }; return scrolled }
 
-    private func userIsInKakao() -> Bool {
-        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundleID
-    }
-
     private func scroll(_ list: (table: AXUIElement, mode: VisibleListMode), toRow row: Int, rowCount: Int) throws {
         guard let parent = KakaoApp.copy(list.table, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID(),
               let bar = KakaoApp.copy(parent as! AXUIElement, kAXVerticalScrollBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID(),
@@ -85,7 +81,7 @@ final class ChatListWalker: @unchecked Sendable {
         let list = try reader.locateList()
         let rowCount = try reader.rowCount(list.table)
         var onScreen = try reader.visibleRange(list.table)
-        let page = try collectPage(offset: offset, limit: limit, rowCount: rowCount, mayContinue: { !userIsInKakao() }) { row in
+        let page = try collectPage(offset: offset, limit: limit, rowCount: rowCount, mayContinue: { !KakaoApp.isFrontmost }) { row in
             let shown = try show(row: row, list: list, rowCount: rowCount, onScreen: onScreen, sessionID: sessionID)
             let numbers = shown.rows.keys.sorted()
             onScreen = numbers.first.flatMap { first in numbers.last.map { first...$0 } }

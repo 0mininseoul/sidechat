@@ -228,7 +228,7 @@ export class RoomModel {
     return this.#inTurn(generation, async () => {
       let entry;
       try {
-        const image = await this.#adapter.getImage(this.#token, imageId);
+        const image = await this.#whenFree(generation, () => this.#adapter.getImage(this.#token, imageId));
         entry = { status: 'ready', url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height };
       } catch (error) {
         entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
@@ -242,6 +242,18 @@ export class RoomModel {
   #inTurn(generation, job) {
     this.#captures = this.#captures.then(() => (generation === this.#generation ? job() : undefined));
     return this.#captures;
+  }
+
+  // While KakaoTalk is in front the host will not scroll the window the user is looking at, so a capture that needs
+  // to waits here for the user to come back.
+  async #whenFree(generation, capture) {
+    for (;;) {
+      try { return await capture(); } catch (error) {
+        if (error?.code !== 'KAKAO_IN_USE') throw error;
+        await new Promise(resolve => this.#setTimer(resolve, this.#interval));
+        if (generation !== this.#generation) throw error;
+      }
+    }
   }
 
   // Opens System Settings at Screen Recording on the user's click; afterwards photos explain the next step.
@@ -259,7 +271,7 @@ export class RoomModel {
     this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
     return this.#inTurn(generation, async () => {
       let entry;
-      try { entry = { status: 'ready', text: (await this.#adapter.getDate(this.#token, itemId)).text }; }
+      try { entry = { status: 'ready', text: (await this.#whenFree(generation, () => this.#adapter.getDate(this.#token, itemId))).text }; }
       catch { entry = { status: 'fallback' }; }
       if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
     });

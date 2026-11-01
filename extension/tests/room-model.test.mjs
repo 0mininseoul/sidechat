@@ -104,6 +104,46 @@ test('a failed capture does not stop the ones behind it', async () => {
   assert.equal(names(adapter).filter(name => name === 'getImage').length, 2);
 });
 
+const picture = { mime: 'image/jpeg', base64: 'AA==', width: 1, height: 1 };
+
+test('a capture waits while KakaoTalk is in use and goes on when the user comes back', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('KAKAO_IN_USE')), () => Promise.resolve(picture)];
+  const loading = room.ensureImage('a');
+  await settle();
+  assert.equal(room.state.images.a.status, 'loading');
+  assert.equal(room.state.error, null);
+  timers.fire();
+  await loading;
+  assert.equal(room.state.images.a.status, 'ready');
+  assert.equal(names(adapter).filter(name => name === 'getImage').length, 2);
+});
+
+test('a date label waits for KakaoTalk the same way instead of giving up', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  adapter.next.getDate = [() => Promise.reject(new BridgeError('KAKAO_IN_USE')), () => Promise.resolve({ text: '2026년 11월 1일' })];
+  const loading = room.ensureDate('d');
+  await settle();
+  assert.equal(room.state.dates.d.status, 'loading');
+  timers.fire();
+  await loading;
+  assert.equal(room.state.dates.d.text, '2026년 11월 1일');
+});
+
+test('a capture waiting for KakaoTalk is dropped when the room closes', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('KAKAO_IN_USE'))];
+  void room.ensureImage('a');
+  await settle();
+  await room.close();
+  timers.fire();
+  await settle();
+  assert.equal(names(adapter).filter(name => name === 'getImage').length, 1);
+});
+
 test('a room waits for the connection it is opened on', async () => {
   const { adapter, room } = setup();
   const ready = deferred();

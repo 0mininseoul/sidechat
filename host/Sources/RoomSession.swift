@@ -100,6 +100,8 @@ final class RoomSession {
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
               let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
+        // The window the user is looking at stays where it is; something already on screen needs no scrolling.
+        if let frame = KakaoApp.frame(element), !viewport.contains(frame), KakaoApp.isFrontmost { throw HostError.kakaoInUse }
         let scrolled = try guardian.run { centre(element, area: area, table: table) }
         if scrolled { Thread.sleep(forTimeInterval: 0.25) }
         defer {

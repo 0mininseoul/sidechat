@@ -44,6 +44,7 @@ func findList<Window>(listed: [Window], remembered: Window?, scan: () -> [Window
 
 enum KakaoApp {
     static let bundleID = "com.kakao.KakaoTalkMac"
+    static var isFrontmost: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID }
     static let listTitles: Set<String> = ["KakaoTalk", "카카오톡"]
     // KakaoTalk's element numbers stayed under 140 after a full read of 1,976 rooms; the whole range takes about 0.1 s.
     private static let elementNumbers: Range<UInt64> = 0..<2000
