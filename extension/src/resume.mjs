@@ -1,8 +1,10 @@
 // What the panel comes back to. Closing it destroys the page, so everything else starts over each time.
-// Staying connected is a setting and lives in localStorage. The last room's name is conversation data, so it stays in
-// the browser's session storage, which is held in memory and never written to disk (spec 7.10).
+// Staying connected is a setting and lives in localStorage. The last room and the text being written in it are
+// conversation data, so they stay in the browser's session storage, which is held in memory and never written to disk
+// (spec 7.10).
 const LIVE_KEY = 'sidechat.live';
 const ROOM_KEY = 'room';
+const DRAFT_KEY = 'draft';
 
 export function readLive(storage) {
   try { return storage.getItem(LIVE_KEY) === '1'; } catch { return false; }
@@ -17,8 +19,10 @@ export function saveLive(storage, live) {
 
 export async function readLastRoom(session) {
   try {
-    const chat = (await session.get(ROOM_KEY))[ROOM_KEY];
-    return typeof chat?.id === 'string' && typeof chat.title === 'string' ? chat : null;
+    const stored = await session.get([ROOM_KEY, DRAFT_KEY]);
+    const chat = stored[ROOM_KEY];
+    if (typeof chat?.id !== 'string' || typeof chat.title !== 'string') return null;
+    return typeof stored[DRAFT_KEY] === 'string' ? { ...chat, draft: stored[DRAFT_KEY] } : chat;
   } catch { return null; }
 }
 
@@ -27,8 +31,14 @@ export async function saveLastRoom(session, { id, title, preview, time, isSelf }
   try { await session.set({ [ROOM_KEY]: { id, title, preview, time, isSelf } }); } catch { /* The panel only comes back to the list. */ }
 }
 
+// Text typed in the panel reaches KakaoTalk only when the room is closed, and closing the panel gives that no chance to
+// run (measured 2026-11-01), so it is kept as it changes.
+export async function saveDraft(session, draft) {
+  try { await session.set({ [DRAFT_KEY]: draft }); } catch { /* The text only stays in the panel. */ }
+}
+
 export async function forgetLastRoom(session) {
-  try { await session.remove(ROOM_KEY); } catch { /* It is gone with the browser session anyway. */ }
+  try { await session.remove([ROOM_KEY, DRAFT_KEY]); } catch { /* It is gone with the browser session anyway. */ }
 }
 
 // Connects, then goes back into the last room. A room that cannot be opened again leaves the list showing.

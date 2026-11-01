@@ -46,6 +46,22 @@ const names = adapter => adapter.calls.map(call => call[0]);
 const chatA = { id: 'visible-s-0', title: '합성 A', unreadCount: 0 };
 const chatB = { id: 'visible-s-1', title: '합성 B', unreadCount: 0 };
 
+test('text kept by the panel replaces what KakaoTalk holds, which sending still checks against', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.resolve({ roomToken: 'token-a', title: '합성 A', members: 3, draft: '카카오톡의 글' })];
+  await room.open({ ...chatA, draft: '패널에서 쓰던 글' });
+  assert.equal(room.state.draft, '패널에서 쓰던 글');
+  await room.send();
+  assert.deepEqual(adapter.calls.find(call => call[0] === 'sendText').slice(2), ['패널에서 쓰던 글', '카카오톡의 글']);
+});
+
+test('text erased in the panel does not come back from KakaoTalk', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.resolve({ roomToken: 'token-a', title: '합성 A', members: 3, draft: '카카오톡의 글' })];
+  await room.open({ ...chatA, draft: '' });
+  assert.equal(room.state.draft, '');
+});
+
 test('a room waits for the connection it is opened on', async () => {
   const { adapter, room } = setup();
   const ready = deferred();

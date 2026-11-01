@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetLastRoom, readLastRoom, readLive, resume, saveLastRoom, saveLive } from '../src/resume.mjs';
+import { forgetLastRoom, readLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from '../src/resume.mjs';
 
 function localFixture() {
   const stored = new Map();
@@ -11,9 +11,9 @@ function sessionFixture() {
   const stored = {};
   return {
     stored,
-    get: async key => (key in stored ? { [key]: stored[key] } : {}),
+    get: async keys => Object.fromEntries([keys].flat().filter(key => key in stored).map(key => [key, stored[key]])),
     set: async items => { Object.assign(stored, items); },
-    remove: async key => { delete stored[key]; },
+    remove: async keys => { for (const key of [keys].flat()) delete stored[key]; },
   };
 }
 
@@ -50,10 +50,39 @@ test('a forgotten room does not come back', async () => {
   assert.equal(await readLastRoom(session), null);
 });
 
+test('text kept while typing comes back with its room', async () => {
+  const session = sessionFixture();
+  await saveLastRoom(session, chat);
+  await saveDraft(session, '쓰던 글');
+  assert.equal((await readLastRoom(session)).draft, '쓰던 글');
+});
+
+test('text erased while typing stays erased', async () => {
+  const session = sessionFixture();
+  await saveLastRoom(session, chat);
+  await saveDraft(session, '');
+  assert.equal((await readLastRoom(session)).draft, '');
+});
+
+test('forgetting a room forgets its text too', async () => {
+  const session = sessionFixture();
+  await saveLastRoom(session, chat);
+  await saveDraft(session, '쓰던 글');
+  await forgetLastRoom(session);
+  assert.deepEqual(session.stored, {});
+});
+
+test('text with no room does not bring a room back', async () => {
+  const session = sessionFixture();
+  await saveDraft(session, '쓰던 글');
+  assert.equal(await readLastRoom(session), null);
+});
+
 test('no session storage, a failed read or a broken entry only means no room', async () => {
   assert.equal(await readLastRoom(undefined), null);
   await saveLastRoom(undefined, chat);
   await forgetLastRoom(undefined);
+  await saveDraft(undefined, '쓰던 글');
   assert.equal(await readLastRoom({ get: async () => { throw new Error('gone'); } }), null);
   await saveLastRoom({ set: async () => { throw new Error('gone'); } }, chat);
   await forgetLastRoom({ remove: async () => { throw new Error('gone'); } });

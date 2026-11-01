@@ -67,7 +67,7 @@ export class RoomModel {
       if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
       this.#token = room.roomToken;
       this.#draftAtOpen = room.draft;
-      this.#set({ status: 'open', title: room.title, members: room.members, draft: room.draft, canSend: true });
+      this.#set({ status: 'open', title: room.title, members: room.members, draft: chat.draft ?? room.draft, canSend: true });
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation) return;
       const unread = chat.unreadCount ?? 0;

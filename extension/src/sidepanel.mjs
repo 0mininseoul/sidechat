@@ -8,7 +8,7 @@ import { renderList } from './view-list.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
-import { forgetLastRoom, readLive, resume, saveLastRoom, saveLive } from './resume.mjs';
+import { forgetLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from './resume.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
@@ -271,6 +271,12 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
 model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
 room.subscribe(renderRoom);
+let keptDraft = null;
+room.subscribe(state => {
+  if (state.status !== 'open' || model.state.source === 'mock' || state.draft === keptDraft) return;
+  keptDraft = state.draft;
+  void saveDraft(session, state.draft);
+});
 const live = readLive(localStorage);
 if (live) model.setSource('kakao-visible');
 renderListView(model.state);
