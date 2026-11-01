@@ -5,7 +5,7 @@ import { messageParts } from './message-parts.mjs';
 // Room thread rendering. Images arrive as data: URLs from the model; links open through onOpenLink.
 const ICON_X = '<svg viewBox="0 0 10 10"><path d="m2.5 2.5 5 5m0-5-5 5"/></svg>';
 
-function linkedText(className, text, onOpenLink) {
+export function linkedText(className, text, onOpenLink) {
   const node = element('div', className);
   for (const part of splitLinks(text ?? '')) {
     if (part.text !== undefined) { node.append(document.createTextNode(part.text)); continue; }
@@ -59,7 +59,7 @@ function bundle(message, room, handlers) {
   return box;
 }
 
-function photo(message, room, handlers, label) {
+export function photo(message, room, handlers, label) {
   if (message.images?.length > 1) return bundle(message, room, handlers);
   const entry = message.imageId && room.images[message.imageId];
   if (message.imageId && !entry) handlers.onImage(message.imageId);
@@ -141,7 +141,7 @@ function content(message, room, handlers) {
   return holder;
 }
 
-const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
+export const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
 
 export function renderThread(container, room, handlers) {
   const out = [];

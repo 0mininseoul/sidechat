@@ -170,3 +170,39 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .drop { position: absolute; inset: 8px; border: 2px dashed var(--accent); border-radius: 16px; background: var(--veil); display: grid; place-items: center; font-size: 14px; font-weight: 600; color: var(--accent); pointer-events: none; }
 .unavailable { margin: 40px 24px; text-align: center; color: var(--text-2); font-size: 13px; line-height: 1.7; }
 .unavailable strong { display: block; color: var(--text); margin-bottom: 6px; }
+
+/* Terminal theme: plain lines on one dark color, for a screen someone else might glance at. */
+:root[data-theme="terminal"] {
+  color-scheme: dark;
+  --text: #cfd6d0; --text-2: #8f9991; --text-3: #667068;
+  --hover: rgba(255,255,255,.05); --active: rgba(255,255,255,.09);
+  --composer: #181c19; --composer-edge: #2a302b; --composer-shadow: none;
+  --ring: #3a423b; --bubble: transparent; --card: transparent; --card-edge: #2a302b;
+  --frost: none; --veil: rgba(17,20,18,.8);
+  --glass: #111412; --glass-veil: transparent;
+  --accent: #9ccfa6; --accent-ink: #111412; --unread: #d8c27a; --send: #cfd6d0; --send-ink: #111412;
+  --send-off: #232824; --send-off-ink: #667068; --ok: #9ccfa6; --danger: #e08b7f; --skeleton: #1d211e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, "Apple SD Gothic Neo", monospace;
+}
+[data-theme="terminal"] .backdrop-image, [data-theme="terminal"] .brand, [data-theme="terminal"] .section-label .caption { display: none; }
+[data-theme="terminal"] .composer, [data-theme="terminal"] .ring-btn, [data-theme="terminal"] .send, [data-theme="terminal"] .banner, [data-theme="terminal"] .row { border-radius: 4px; }
+[data-theme="terminal"] .row { padding: 6px 10px; gap: 1px; }
+[data-theme="terminal"] .name { font-size: 13px; }
+[data-theme="terminal"] .row.unread .name { color: var(--accent); }
+[data-theme="terminal"] .preview { font-size: 12.5px; }
+[data-theme="terminal"] .badge { min-width: 0; height: auto; padding: 0; background: none; color: var(--accent); font-size: 12px; }
+[data-theme="terminal"] .thread { gap: 2px; padding: 10px 14px 20px; font-size: 13px; }
+.term-line { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.term-text { display: inline; }
+.term-text a { color: var(--accent); text-decoration: none; }
+.term-text a:hover { text-decoration: underline; }
+.term-tag { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; }
+button.term-tag:hover:not(:disabled) { text-decoration: underline; }
+.term-label { color: var(--text-2); }
+.term-dim { color: var(--text-3); line-height: 1.6; }
+.term-warn { color: var(--danger); }
+.term-rule { padding: 6px 0; color: var(--text-3); text-align: center; }
+.term-rule::before { content: "--- "; }
+.term-rule::after { content: " ---"; }
+[data-theme="terminal"] .thread .photo, [data-theme="terminal"] .thread .bundle { margin: 4px 0 6px; border-radius: 4px; }
+@media (max-width: 360px) { .hint { display: none; } }

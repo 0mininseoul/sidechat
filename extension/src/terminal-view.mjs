@@ -1,0 +1,106 @@
+import { element } from './view-list.mjs';
+import { messageParts } from './message-parts.mjs';
+import { SENDING_TEXT, linkedText, photo } from './view-room.mjs';
+
+// The room as plain lines, for a screen someone else might glance at. No picture is drawn or even read until its
+// [사진] is pressed: a capture can move KakaoTalk's window, and the point of this view is to show nothing by default.
+const NO_TIME = '--:--';
+
+export function clock(time) {
+  const found = /^(오전|오후) (\d{1,2}):(\d{2})$/.exec(time?.trim() ?? '');
+  if (!found) return NO_TIME;
+  const hour = Number(found[2]) % 12 + (found[1] === '오후' ? 12 : 0);
+  return `${String(hour).padStart(2, '0')}:${found[3]}`;
+}
+
+// KakaoTalk shows the time only on the last message of a minute, so the ones before it take that time.
+export function terminalLines(messages) {
+  const times = [];
+  let next = null;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const { kind, mine, sender, time } = messages[index];
+    if (kind === 'date' || kind === 'system') next = null;
+    else if (time) next = { mine, sender, time };
+    else if (next && (next.mine !== mine || next.sender !== sender)) next = null;
+    times[index] = next?.time ?? null;
+  }
+  return messages.map((message, index) => ({ message, clock: clock(times[index]), who: message.mine ? '나' : message.sender ?? '' }));
+}
+
+function prefix(line) {
+  return `[${line.clock}] ${line.who ? `${line.who}: ` : ''}`;
+}
+
+function toggle(label, key, opened, onChange) {
+  const button = element('button', 'term-tag', label);
+  button.type = 'button';
+  button.addEventListener('click', () => {
+    if (!opened.delete(key)) opened.add(key);
+    onChange();
+  });
+  return button;
+}
+
+function label(text) { return element('span', 'term-label', text); }
+
+function picture(line, room, handlers, opened, name) {
+  const { message } = line;
+  const keys = message.images?.length ? message.images.map(image => image.imageId) : [message.imageId];
+  const key = keys[0];
+  const text = keys.length > 1 ? `[${name} ${keys.length}장]` : `[${name}]`;
+  const row = element('div', 'term-line');
+  row.append(document.createTextNode(prefix(line)), key ? toggle(text, key, opened, handlers.onChange) : label(text));
+  if (!opened.has(key)) return [row];
+  return [row, photo(message, room, handlers, '사진')];
+}
+
+function lineFor(line, room, handlers, opened) {
+  const out = [];
+  for (const part of messageParts(line.message)) {
+    if (part.type === 'photo') out.push(...picture(line, room, handlers, opened, '사진'));
+    else if (part.type === 'video') out.push(...picture(line, room, handlers, opened, '동영상'));
+    else {
+      const row = element('div', 'term-line');
+      row.append(document.createTextNode(prefix(line)));
+      if (part.type === 'text') row.append(linkedText('term-text', part.text, handlers.onOpenLink));
+      else if (part.type === 'emoticon') {
+        const show = element('button', 'term-tag', '[이모티콘]');
+        show.type = 'button';
+        if (part.itemId) show.addEventListener('click', () => handlers.onShow(part.itemId));
+        else show.disabled = true;
+        row.append(show);
+      } else if (part.type === 'file') row.append(label(`[파일] ${part.name}`));
+      else row.append(label('[카카오톡에서 확인]'));
+      if (line.message.unreadCount > 0) row.append(element('span', 'term-dim', ` (${line.message.unreadCount})`));
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+export function renderTerminal(container, room, handlers, opened) {
+  if (room.loading && !room.messages.length) {
+    container.replaceChildren(element('div', 'term-dim', '대화를 불러오고 있어요'));
+    return;
+  }
+  const out = [];
+  terminalLines(room.messages).forEach((line, index) => {
+    const { message } = line;
+    if (index === room.firstUnreadIndex) out.push(element('div', 'term-rule', '여기서부터 안 읽은 메시지'));
+    if (message.kind === 'date') {
+      const entry = message.itemId ? room.dates?.[message.itemId] : null;
+      if (message.itemId && !entry) handlers.onDate?.(message.itemId);
+      const text = message.text ?? (entry?.status === 'ready' ? entry.text : '');
+      if (text) out.push(element('div', 'term-rule', text));
+      return;
+    }
+    if (message.kind === 'system') { out.push(element('div', 'term-dim', message.text ?? '')); return; }
+    out.push(...lineFor(line, room, handlers, opened));
+  });
+  const sending = room.sending;
+  if (sending && SENDING_TEXT[sending.status]) {
+    const parts = [sending.photoCount ? `사진 ${sending.photoCount}장` : '', sending.text].filter(Boolean).join(' · ');
+    out.push(element('div', `term-line${sending.status === 'sending' ? ' term-dim' : ' term-warn'}`, `[${NO_TIME}] 나: ${parts} (${SENDING_TEXT[sending.status]})`));
+  }
+  container.replaceChildren(...out);
+}

@@ -6,6 +6,8 @@ import { shouldSend } from './compose.mjs';
 import { element, renderList } from './view-list.mjs';
 import { errorHelp } from './errors.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
+import { renderTerminal } from './terminal-view.mjs';
+import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
 import { forgetLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from './resume.mjs';
@@ -60,6 +62,16 @@ let listLimit = LIST_STEP;
 let unavailableChat = null;
 let lastFirstKey = null;
 let keptChat = null;
+let theme = readTheme(localStorage);
+const openedPhotos = new Set();
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  for (const button of document.querySelectorAll('.theme-toggle')) {
+    button.querySelector('.theme-label').textContent = themeLabel(theme);
+    button.title = `${themeLabel(otherTheme(theme))} 테마로 바꾸기`;
+  }
+}
 
 const canOpenRooms = () => model.state.source === 'mock' || (model.state.connection === 'connected' && model.state.capabilities.includes('openRoom'));
 
@@ -140,14 +152,17 @@ function renderRoom(state) {
   const prepended = lastFirstKey !== null && firstKey !== lastFirstKey;
   const previousTop = body.scrollTop;
   const previousCount = thread.childElementCount;
-  renderThread(thread, state, {
+  const handlers = {
     onImage: (id, retry) => void room.ensureImage(id, retry),
     onPreview: url => void room.ensurePreview(url),
     onDate: itemId => void room.ensureDate(itemId),
     onShow: itemId => void room.showInKakao(itemId),
     onCaptureSettings: () => void room.openCaptureSettings(),
     onOpenLink: openLink,
-  });
+    onChange: () => renderRoom(room.state),
+  };
+  if (theme === 'terminal') renderTerminal(thread, state, handlers, openedPhotos);
+  else renderThread(thread, state, handlers);
   if (atBottom) body.scrollTop = body.scrollHeight;
   else if (prepended) body.scrollTop = body.scrollHeight - body.clientHeight - fromBottom;
   else body.scrollTop = previousTop;
@@ -194,10 +209,20 @@ $('list-body').addEventListener('scroll', () => {
   listLimit += LIST_STEP;
   renderListView(model.state);
 });
+for (const button of document.querySelectorAll('.theme-toggle')) {
+  button.addEventListener('click', () => {
+    theme = otherTheme(theme);
+    saveTheme(localStorage, theme);
+    applyTheme();
+    void refreshPicture();
+    if ($('panel').classList.contains('is-room')) renderRoom(room.state);
+  });
+}
 $('back').addEventListener('click', () => {
   showRoom(false);
   unavailableChat = null;
   lastFirstKey = null;
+  openedPhotos.clear();
   void forgetLastRoom(session);
   void room.close();
 });
@@ -247,6 +272,7 @@ function placePicture() {
 }
 // Each desktop can have its own picture, so it is asked for again whenever the panel comes back.
 async function refreshPicture() {
+  if (theme === 'terminal') return;
   try {
     const fresh = await askForPicture((name, request) => chromeApi.runtime.sendNativeMessage(name, request));
     if (!fresh) return;
@@ -273,6 +299,7 @@ room.subscribe(state => {
   keptDraft = state.draft;
   void saveDraft(session, state.draft);
 });
+applyTheme();
 renderListView(model.state);
 if (!isPreview && readLive(localStorage)) {
   void resume({

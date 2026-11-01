@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readTheme, saveTheme } from '../src/theme.mjs';
+import { clock, renderTerminal, terminalLines } from '../src/terminal-view.mjs';
+
+function fakeDom() {
+  const node = tag => {
+    const self = {
+      tag, className: '', textContent: '', style: {}, children: [], listeners: {}, dataset: {},
+      append(...items) { self.children.push(...items); },
+      replaceChildren(...items) { self.children = items; },
+      addEventListener(name, listener) { self.listeners[name] = listener; },
+      setAttribute() {},
+      click() { self.listeners.click?.({ preventDefault() {} }); },
+    };
+    return self;
+  };
+  globalThis.document = { createElement: node, createTextNode: text => ({ tag: '#text', textContent: text, children: [] }) };
+  return node;
+}
+
+const words = node => [node.textContent ?? '', ...(node.children ?? []).map(words)].join('');
+const find = (node, test) => (test(node) ? node : (node.children ?? []).map(child => find(child, test)).find(Boolean));
+const message = (extra = {}) => ({ kind: 'text', mine: false, sender: '합성', time: '오후 1:05', text: '안녕', unreadCount: 0, imageId: null, itemId: null, width: null, height: null, urls: [], images: [], ...extra });
+const room = (messages, extra = {}) => ({ messages, images: {}, previews: {}, dates: {}, firstUnreadIndex: -1, sending: null, loading: false, ...extra });
+const handlers = () => {
+  const calls = [];
+  return { calls, onImage: id => calls.push(['image', id]), onShow: id => calls.push(['show', id]), onOpenLink: url => calls.push(['link', url]), onDate() {}, onPreview: url => calls.push(['preview', url]), onChange: () => calls.push(['change']) };
+};
+
+test('the theme is glass unless terminal was chosen', () => {
+  const stored = new Map();
+  const storage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
+  assert.equal(readTheme(storage), 'glass');
+  saveTheme(storage, 'terminal');
+  assert.equal(readTheme(storage), 'terminal');
+  saveTheme(storage, 'glass');
+  assert.equal(readTheme(storage), 'glass');
+  stored.set('sidechat.theme', 'neon');
+  assert.equal(readTheme(storage), 'glass');
+  const blocked = () => { throw new Error('blocked'); };
+  assert.equal(readTheme({ getItem: blocked }), 'glass');
+  assert.doesNotThrow(() => saveTheme({ setItem: blocked }, 'terminal'));
+});
+
+test('KakaoTalk times read as a 24-hour clock', () => {
+  assert.equal(clock('오후 1:05'), '13:05');
+  assert.equal(clock('오전 9:05'), '09:05');
+  assert.equal(clock('오전 12:10'), '00:10');
+  assert.equal(clock('오후 12:43'), '12:43');
+  assert.equal(clock(null), '--:--');
+  assert.equal(clock('어제'), '--:--');
+});
+
+test('a message with no time of its own takes the one its sender shows next', () => {
+  const lines = terminalLines([
+    message({ time: null, text: '첫째' }),
+    message({ time: '오후 1:05', text: '둘째' }),
+    message({ time: null, sender: '다른 사람' }),
+    message({ time: null, mine: true, sender: null }),
+    message({ time: '오후 2:00', mine: true, sender: null }),
+  ]);
+  assert.deepEqual(lines.map(line => line.clock), ['13:05', '13:05', '--:--', '14:00', '14:00']);
+  assert.deepEqual(lines.map(line => line.who), ['합성', '합성', '다른 사람', '나', '나']);
+});
+
+test('a text message is one line with its time and name', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  renderTerminal(container, room([message()]), handlers(), new Set());
+  assert.equal(words(container), '[13:05] 합성: 안녕');
+});
+
+test('nothing is captured until [사진] is pressed', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  const opened = new Set();
+  const calls = handlers();
+  const photo = message({ kind: 'photo', text: null, imageId: 'image-1', itemId: 'item-1' });
+  renderTerminal(container, room([photo]), calls, opened);
+  assert.deepEqual(calls.calls, []);
+  assert.match(words(container), /\[사진\]/);
+  find(container, node => node.tag === 'button' && node.textContent === '[사진]').click();
+  assert.deepEqual(calls.calls, [['change']]);
+  assert.ok(opened.has('image-1'));
+  renderTerminal(container, room([photo]), calls, opened);
+  assert.deepEqual(calls.calls.at(-1), ['image', 'image-1']);
+});
+
+test('a photo already read is drawn after pressing, and pressing again folds it away', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  const opened = new Set(['image-1']);
+  const photo = message({ kind: 'photo', text: null, imageId: 'image-1', itemId: 'item-1' });
+  const ready = room([photo], { images: { 'image-1': { status: 'ready', url: 'data:image/jpeg;base64,AA==' } } });
+  renderTerminal(container, ready, handlers(), opened);
+  assert.ok(find(container, node => node.tag === 'img'));
+  find(container, node => node.tag === 'button' && node.textContent === '[사진]').click();
+  assert.equal(opened.size, 0);
+  renderTerminal(container, ready, handlers(), opened);
+  assert.equal(find(container, node => node.tag === 'img'), undefined);
+});
+
+test('a bundle of photos counts them, and a link preview is never fetched', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  const calls = handlers();
+  const images = [{ imageId: 'a', x: 0, y: 0, width: 10, height: 10 }, { imageId: 'b', x: 10, y: 0, width: 10, height: 10 }];
+  renderTerminal(container, room([message({ kind: 'photo', text: null, images, width: 20, height: 10 }), message({ text: 'https://a.example/', urls: ['https://a.example/'] })]), calls, new Set());
+  assert.match(words(container), /\[사진 2장\]/);
+  assert.equal(calls.calls.length, 0);
+});
+
+test('other kinds of message stay plain labels', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  renderTerminal(container, room([
+    message({ kind: 'date', text: '2026년 11월 2일', time: null }),
+    message({ kind: 'system', text: '합성님이 들어왔습니다.', time: null }),
+    message({ kind: 'video', text: null, imageId: 'video-1' }),
+    message({ kind: 'file', text: '합성.pdf' }),
+    message({ kind: 'emoticon', text: null, itemId: 'item-1' }),
+    message({ kind: 'unknown', text: null }),
+  ], { firstUnreadIndex: 2 }), handlers(), new Set());
+  const text = words(container);
+  for (const part of ['2026년 11월 2일', '합성님이 들어왔습니다.', '여기서부터 안 읽은 메시지', '[동영상]', '[파일] 합성.pdf', '[이모티콘]', '[카카오톡에서 확인]']) assert.ok(text.includes(part), part);
+});
+
+test('what is being sent shows on its own line', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  renderTerminal(container, room([], { sending: { status: 'unconfirmed', text: '보낸 글', photoCount: 1 } }), handlers(), new Set());
+  assert.match(words(container), /나: 사진 1장 · 보낸 글 \(전송을 확인하지 못했어요\)/);
+});
+
+test('the wait for a room is a single line', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  renderTerminal(container, room([], { loading: true }), handlers(), new Set());
+  assert.equal(words(container), '대화를 불러오고 있어요');
+});
