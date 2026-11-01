@@ -318,11 +318,13 @@ final class RoomSession {
         var atStart = false
         let range: Range<Int>
         if position == "older" {
-            // Older rows load by scrolling, which waits while the user is looking at the window.
+            // Older rows load by scrolling, which waits while the user is looking at the window. A window on another
+            // desktop loads them more slowly than a visible one, which needs about 0.6 s (measured 2026-11-02).
             if needsOlderRows(oldest: index(all)), !KakaoApp.isFrontmost, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
                 let before = all.count
                 _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
-                Thread.sleep(forTimeInterval: 0.6)
+                _ = whenAppears(timeout: 3, interval: 0.1, find: { KakaoApp.children(table).count > before ? true : nil })
+                Thread.sleep(forTimeInterval: 0.2)
                 all = KakaoApp.children(table)
                 _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber)
                 atStart = all.count == before && (index(all) ?? 0) <= olderBatch
