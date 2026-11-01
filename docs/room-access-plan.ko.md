@@ -699,7 +699,7 @@ export function checkAttachment(file) // { ok } | { ok: false, reason: 'type' | 
 - [x] 호스트: 입력창의 오른쪽 클릭 메뉴로 붙여넣기, 포커스 창에서 확인 시트 찾기, "N개 전송" 버튼.
 - [x] 파서: 사진 묶음의 내 메시지 판단을 묶음 전체의 영역으로.
 - [x] Aside 패널에서 나와의 채팅에 텍스트, 사진 1장, 사진 2장 보내기.
-- [ ] "이모티콘 보기" 확인.
+- [x] "이모티콘 보기" 확인(나와의 채팅, 이모티콘과 글이 붙은 이모티콘).
 
 ## 추가 작업: 사용자 확인 후 수정 (2026-11-01, 사양 6.8·7.10·12c)
 
@@ -714,7 +714,7 @@ export function checkAttachment(file) // { ok } | { ok: false, reason: 'type' | 
 - [x] `카카오톡에서 보기`: 스크롤 막대로 항목 위치로 이동, 실제 기기 확인.
 - [x] 캡처를 하나씩 요청하고, 카카오톡이 맨 앞이면 화면 밖 캡처를 기다리기(`KAKAO_IN_USE`).
 - [x] 호스트가 카카오톡에 맨 앞 여부를 직접 묻기.
-- [ ] `FocusGuard`와 `frontmostIsFullScreen`의 맨 앞 앱 값 바로잡기.
+- [x] `FocusGuard`와 `frontmostIsFullScreen`의 맨 앞 앱 값 바로잡기. `FocusGuard`는 방 열기에만 남겼다. 이 문서 앞쪽의 "모두 `FocusGuard`로 감싼다"는 당시 계획이다(사양 12c).
 - [ ] 실제 방에서 안 읽은 사람 수 표시 확인.
 
 ## 사양 대조
