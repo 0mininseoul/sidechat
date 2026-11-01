@@ -151,13 +151,15 @@ struct RoomRegistry<Window> {
     mutating func remove(_ token: String) { entries.removeValue(forKey: token) }
 }
 
-// Every automatic KakaoTalk action runs inside this guard: if the frontmost app changed, the action is reported as failed.
+// Opening a room presses a key in KakaoTalk, so it is reported as failed if that brought KakaoTalk forward. KakaoTalk
+// already in front, or the user going elsewhere, is the user's doing. Sends stay outside: a press cannot be undone, so
+// only the message appearing says how they went.
 struct FocusGuard {
-    let frontmost: () -> pid_t?
+    let kakaoInFront: () -> Bool
     func run<T>(_ body: () throws -> T) throws -> T {
-        let before = frontmost()
+        let wasInFront = kakaoInFront()
         let result = try body()
-        guard frontmost() == before else { throw HostError.focusGuard }
+        guard wasInFront || !kakaoInFront() else { throw HostError.focusGuard }
         return result
     }
 }

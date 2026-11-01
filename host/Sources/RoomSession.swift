@@ -9,7 +9,7 @@ final class RoomSession {
     private var registry = RoomRegistry<AXUIElement>()
     private var elementIDs: [String: [(element: AXUIElement, id: String)]] = [:]
     private var idCounter = 0
-    private let guardian = FocusGuard(frontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier })
+    private let guardian = FocusGuard(kakaoInFront: { KakaoApp.isFrontmost })
 
     init(chatList: ChatListWalker) { self.chatList = chatList }
 
@@ -102,7 +102,7 @@ final class RoomSession {
               let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
         // The window the user is looking at stays where it is; something already on screen needs no scrolling.
         if let frame = KakaoApp.frame(element), !viewport.contains(frame), KakaoApp.isFrontmost { throw HostError.kakaoInUse }
-        let scrolled = try guardian.run { centre(element, area: area, table: table) }
+        let scrolled = centre(element, area: area, table: table)
         if scrolled { Thread.sleep(forTimeInterval: 0.25) }
         defer {
             if scrolled, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
@@ -168,23 +168,21 @@ final class RoomSession {
             return ["status": "draftChanged", "draft": String(String.UnicodeScalarView(current.unicodeScalars.prefix(10_000)))]
         }
         let before = try mine(token: token, kind: "text").compactMap { $0["text"] as? String }
-        try guardian.run {
-            guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success,
-                  normalizeForConfirm(KakaoApp.string(field, kAXValueAttribute) ?? "") == normalizeForConfirm(text) else {
+        guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success,
+              normalizeForConfirm(KakaoApp.string(field, kAXValueAttribute) ?? "") == normalizeForConfirm(text) else {
+            _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
+            throw HostError.structure
+        }
+        if let button = sendButton(of: window, input: field), (KakaoApp.copy(button, kAXEnabledAttribute) as? Bool) == true {
+            _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        } else {
+            // Return sends only when this room's input is KakaoTalk's focused element.
+            _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+            guard let focused = focusedElement(app), CFEqual(focused, field) else {
                 _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
                 throw HostError.structure
             }
-            if let button = sendButton(of: window, input: field), (KakaoApp.copy(button, kAXEnabledAttribute) as? Bool) == true {
-                _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
-            } else {
-                // Return sends only when this room's input is KakaoTalk's focused element.
-                _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-                guard let focused = focusedElement(app), CFEqual(focused, field) else {
-                    _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
-                    throw HostError.structure
-                }
-                for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
-            }
+            for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
         }
         let sent = confirmSent(text: text, before: before, timeout: 5) { try mine(token: token, kind: "text").compactMap { $0["text"] as? String } }
         return ["status": sent ? "sent" : "unconfirmed", "draft": NSNull()]
@@ -222,17 +220,15 @@ final class RoomSession {
         let window = try window(token: token)
         guard let field = input(of: window) else { throw HostError.roomUnavailable }
         let before = try mine(token: token, kind: "photo").count
-        try guardian.run {
-            _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-            guard let focused = focusedElement(app), CFEqual(focused, field) else { throw HostError.structure }
-            try withTemporaryPasteboard(.general, items: photos, type: .png) {
-                guard pasteIntoInput(field) else { throw HostError.structure }
-                if let sheet = whenAppears(timeout: 5, interval: 0.1, find: { confirmationSheet(app) }),
-                   let send = photoSendButton(KakaoApp.children(sheet).filter({ KakaoApp.role($0) == kAXButtonRole }), title: { KakaoApp.string($0, kAXTitleAttribute) }) {
-                    // The sheet closes under the press and the call can report a failure, so only the message below counts.
-                    AXUIElementSetMessagingTimeout(send, 1)
-                    _ = AXUIElementPerformAction(send, kAXPressAction as CFString)
-                }
+        _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        guard let focused = focusedElement(app), CFEqual(focused, field) else { throw HostError.structure }
+        try withTemporaryPasteboard(.general, items: photos, type: .png) {
+            guard pasteIntoInput(field) else { throw HostError.structure }
+            if let sheet = whenAppears(timeout: 5, interval: 0.1, find: { confirmationSheet(app) }),
+               let send = photoSendButton(KakaoApp.children(sheet).filter({ KakaoApp.role($0) == kAXButtonRole }), title: { KakaoApp.string($0, kAXTitleAttribute) }) {
+                // The sheet closes under the press and the call can report a failure, so only the message below counts.
+                AXUIElementSetMessagingTimeout(send, 1)
+                _ = AXUIElementPerformAction(send, kAXPressAction as CFString)
             }
         }
         stage.clear(token: token)
@@ -300,14 +296,13 @@ final class RoomSession {
         var atStart = false
         let range: Range<Int>
         if position == "older" {
-            if needsOlderRows(oldest: index(all)), let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
+            // Older rows load by scrolling, which waits while the user is looking at the window.
+            if needsOlderRows(oldest: index(all)), !KakaoApp.isFrontmost, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) {
                 let before = all.count
-                try guardian.run {
-                    _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
-                    Thread.sleep(forTimeInterval: 0.6)
-                }
+                _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 0.0 as CFNumber)
+                Thread.sleep(forTimeInterval: 0.6)
                 all = KakaoApp.children(table)
-                try guardian.run { _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber) }
+                _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber)
                 atStart = all.count == before && (index(all) ?? 0) <= olderBatch
             }
             range = olderRowRange(oldest: index(all), count: all.count)
@@ -335,14 +330,12 @@ final class RoomSession {
         _ = try app()
         defer { forget(token) }
         guard !KakaoApp.isGone(entry.window) else { return ["closed": true] }
-        try guardian.run {
-            if let field = input(of: entry.window), (KakaoApp.string(field, kAXValueAttribute) ?? "") != draft {
-                _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)
-            }
-            // The window closes even if it was already open: an open room window keeps marking messages read.
-            if let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
-                _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
-            }
+        if let field = input(of: entry.window), (KakaoApp.string(field, kAXValueAttribute) ?? "") != draft {
+            _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, draft as CFString)
+        }
+        // The window closes even if it was already open: an open room window keeps marking messages read.
+        if let button = KakaoApp.copy(entry.window, kAXCloseButtonAttribute) {
+            _ = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
         }
         return ["closed": true]
     }

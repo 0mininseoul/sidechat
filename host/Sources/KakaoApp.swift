@@ -6,6 +6,11 @@ import ApplicationServices
 // window closes, KakaoTalk can be left with no main window at all (spec 12a).
 func missingListError(frontmostFullScreen: Bool) -> HostError { frontmostFullScreen ? .fullScreen : .window }
 
+// The front app owns the topmost normal window. NSWorkspace would need a run loop, which the host does not have.
+func frontWindowOwner(_ windows: [[String: Any]]) -> pid_t? {
+    windows.first { ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowOwnerPID as String] as? pid_t
+}
+
 // The app lookup comes back empty for a moment while another app launches (measured 2026-10-31), so the last answer
 // stands as long as that process lives.
 func liveApplications<App>(found: [App], remembered: App?, isAlive: (App) -> Bool) -> [App] {
@@ -131,8 +136,9 @@ enum KakaoApp {
 
     // A full-screen window has a Space of its own, without KakaoTalk's windows on it.
     static func frontmostIsFullScreen() -> Bool {
-        guard let front = NSWorkspace.shared.frontmostApplication,
-              let window = copy(AXUIElementCreateApplication(front.processIdentifier), kAXFocusedWindowAttribute) else { return false }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        guard let front = frontWindowOwner(windows),
+              let window = copy(AXUIElementCreateApplication(front), kAXFocusedWindowAttribute) else { return false }
         return copy(window as! AXUIElement, "AXFullScreen") as? Bool == true
     }
 }

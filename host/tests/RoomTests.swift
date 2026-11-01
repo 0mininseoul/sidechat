@@ -101,11 +101,16 @@ enum RoomTests {
         do { _ = try registry.entry("unknown-token-000"); check(false, "unknown token refused") }
         catch let error as HostError { check(error.code == "ROOM_TOKEN_INVALID", "unknown token refused") }
 
-        var front: pid_t = 10
-        let guardian = FocusGuard(frontmost: { front })
-        check((try? guardian.run { 1 }) == 1, "focus guard passes when nothing changes")
-        do { _ = try guardian.run { front = 20 }; check(false, "focus change stops") }
-        catch let error as HostError { check(error.code == "FOCUS_GUARD", "focus change stops") }
+        var inFront = false
+        let guardian = FocusGuard(kakaoInFront: { inFront })
+        check((try? guardian.run { 1 }) == 1, "the guard passes while KakaoTalk stays behind")
+        do { _ = try guardian.run { inFront = true }; check(false, "KakaoTalk coming forward stops") }
+        catch let error as HostError { check(error.code == "FOCUS_GUARD", "KakaoTalk coming forward stops") }
+        check((try? guardian.run { 2 }) == 2, "KakaoTalk already in front is the user's doing")
+        check((try? guardian.run { inFront = false; return 3 }) == 3, "KakaoTalk going behind is the user's doing")
+        let top: [[String: Any]] = [["kCGWindowLayer": 25, "kCGWindowOwnerPID": Int32(7)], ["kCGWindowLayer": 0, "kCGWindowOwnerPID": Int32(8)], ["kCGWindowLayer": 0, "kCGWindowOwnerPID": Int32(9)]]
+        check(frontWindowOwner(top) == 8, "the front app owns the first normal window")
+        check(frontWindowOwner([["kCGWindowLayer": 25, "kCGWindowOwnerPID": Int32(7)]]) == nil, "floating windows name no front app")
     }
     static func check(_ condition: Bool, _ name: String) { ParserTests.check(condition, name) }
 }
