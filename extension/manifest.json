@@ -6,7 +6,8 @@
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
-    "nativeMessaging"
+    "nativeMessaging",
+    "storage"
   ],
   "action": {
     "default_title": "Sidechat 열기/닫기 (⌘K)",

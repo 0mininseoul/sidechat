@@ -46,6 +46,57 @@ const names = adapter => adapter.calls.map(call => call[0]);
 const chatA = { id: 'visible-s-0', title: '합성 A', unreadCount: 0 };
 const chatB = { id: 'visible-s-1', title: '합성 B', unreadCount: 0 };
 
+test('a room waits for the connection it is opened on', async () => {
+  const { adapter, room } = setup();
+  const ready = deferred();
+  const opening = room.open(chatA, ready.promise);
+  assert.equal(room.state.status, 'opening');
+  assert.equal(room.state.title, chatA.title);
+  await settle();
+  assert.deepEqual(names(adapter), []);
+  ready.resolve();
+  await opening;
+  assert.equal(room.state.status, 'open');
+  assert.deepEqual(names(adapter), ['openRoom', 'readRoom']);
+});
+
+test('leaving while the connection is made opens nothing', async () => {
+  const { adapter, room } = setup();
+  const ready = deferred();
+  const opening = room.open(chatA, ready.promise);
+  await room.close();
+  ready.resolve();
+  await opening;
+  assert.deepEqual(names(adapter), []);
+  assert.equal(room.state.status, 'idle');
+});
+
+test('one slow read does not cost the room', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.reject(new BridgeError('AX_TIMEOUT'))];
+  await room.open(chatA);
+  assert.equal(room.state.status, 'open');
+  assert.equal(room.state.error, null);
+  assert.deepEqual(names(adapter), ['openRoom', 'openRoom', 'readRoom']);
+});
+
+test('a second slow read gives up on the room', async () => {
+  const { adapter, room } = setup();
+  const slow = () => Promise.reject(new BridgeError('AX_TIMEOUT'));
+  adapter.next.openRoom = [slow, slow];
+  await room.open(chatA);
+  assert.equal(room.state.status, 'error');
+  assert.equal(room.state.error, 'AX_TIMEOUT');
+});
+
+test('any other failure to open is not tried again', async () => {
+  const { adapter, room } = setup();
+  adapter.next.openRoom = [() => Promise.reject(new BridgeError('ROOM_CHANGED'))];
+  await room.open(chatA);
+  assert.equal(room.state.error, 'ROOM_CHANGED');
+  assert.deepEqual(names(adapter), ['openRoom']);
+});
+
 test('opening prefills the Kakao draft', async () => {
   const { adapter, room } = setup();
   adapter.next.openRoom = [() => Promise.resolve({ roomToken: 'token-a', title: '합성 A', members: 3, draft: '쓰던 글' })];

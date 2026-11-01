@@ -47,7 +47,8 @@ export class RoomModel {
   #emit() { for (const listener of this.#listeners) listener(this.state); }
   #set(patch) { Object.assign(this.#state, patch); this.#emit(); }
 
-  async open(chat) {
+  // `ready` is a connection still being made; the room shows as opening until it is there.
+  async open(chat, ready) {
     if (this.#state.status !== 'idle') await this.close();
     const generation = ++this.#generation;
     this.#halted = false;
@@ -56,7 +57,13 @@ export class RoomModel {
     this.#listModel?.setListInterval(LIST_INTERVAL_IN_ROOM);
     this.#listModel?.holdSync(true);
     try {
-      const room = await this.#adapter.openRoom(chat);
+      await ready;
+      if (generation !== this.#generation) return;
+      // KakaoTalk sometimes takes over a second to answer. A timeout comes before anything is opened, so trying again is safe.
+      const room = await this.#adapter.openRoom(chat).catch(error => {
+        if (error?.code !== 'AX_TIMEOUT' || generation !== this.#generation) throw error;
+        return this.#adapter.openRoom(chat);
+      });
       if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
       this.#token = room.roomToken;
       this.#draftAtOpen = room.draft;

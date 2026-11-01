@@ -8,6 +8,7 @@ import { renderList } from './view-list.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
+import { forgetLastRoom, readLive, resume, saveLastRoom, saveLive } from './resume.mjs';
 
 const $ = id => document.getElementById(id);
 const chromeApi = globalThis.chrome;
@@ -21,6 +22,7 @@ const mock = createMockAdapter();
 const activeAdapter = () => (model.state.source === 'mock' ? mock : kakao);
 const roomAdapter = Object.fromEntries(Object.keys(kakao).map(name => [name, (...args) => activeAdapter()[name](...args)]));
 const room = new RoomModel({ adapter: roomAdapter, listModel: model });
+const session = chromeApi?.storage?.session;
 
 const errors = {
   CONNECT_FAILED: '보조 프로그램에 연결할 수 없어요. 설치 상태를 확인한 뒤 다시 연결해 주세요.',
@@ -70,16 +72,24 @@ function showRoom(on) {
   $('view-room').inert = !on;
 }
 
-function openChat(chat) {
+// `ready` is the connection still being made when the panel comes back to a room.
+function openChat(chat, ready) {
   showRoom(true);
-  if (!canOpenRooms()) {
+  if (!ready && !canOpenRooms()) {
     unavailableChat = chat;
     renderRoom(room.state);
-    return;
+    return undefined;
   }
   unavailableChat = null;
-  void room.open(chat);
+  if (model.state.source !== 'mock') void saveLastRoom(session, chat);
   requestAnimationFrame(() => $('message').focus({ preventScroll: true }));
+  return room.open(chat, ready);
+}
+
+function rememberLive() {
+  const live = model.state.connection === 'connected' && model.state.source === 'kakao-visible';
+  saveLive(localStorage, live);
+  if (!live) void forgetLastRoom(session);
 }
 
 function openLink(url) {
@@ -171,10 +181,14 @@ function resizeComposer() {
   box.style.height = `${Math.min(box.scrollHeight - 24, 120)}px`;
 }
 
-$('source').addEventListener('click', () => model.setSource(model.state.source === 'mock' ? 'kakao-visible' : 'mock'));
-$('conn').addEventListener('click', () => {
+$('source').addEventListener('click', () => {
+  model.setSource(model.state.source === 'mock' ? 'kakao-visible' : 'mock');
+  rememberLive();
+});
+$('conn').addEventListener('click', async () => {
   if (model.state.connection === 'connected') model.disconnect();
-  else void model.connect();
+  else await model.connect();
+  rememberLive();
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
 $('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
@@ -188,6 +202,7 @@ $('back').addEventListener('click', () => {
   showRoom(false);
   unavailableChat = null;
   lastFirstKey = null;
+  void forgetLastRoom(session);
   void room.close();
 });
 $('view-room').addEventListener('keydown', event => { if (event.key === 'Escape' && event.target !== $('message')) $('back').click(); });
@@ -256,4 +271,14 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
 model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
 room.subscribe(renderRoom);
+const live = readLive(localStorage);
+if (live) model.setSource('kakao-visible');
 renderListView(model.state);
+if (live) {
+  void resume({
+    session,
+    connect: () => model.connect(),
+    reopen: async (chat, connected) => { await openChat(chat, connected); return room.state.status !== 'error'; },
+    leave: () => $('back').click(),
+  });
+}
