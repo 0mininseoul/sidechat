@@ -15,13 +15,16 @@ manifest_path = ROOT / 'extension/manifest.json'
 manifest = json.loads(manifest_path.read_text())
 manifest['key'] = identity['key']
 manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
-(ROOT / 'host/GeneratedOrigin.swift').write_text('let allowedExtensionOrigin = ' + json.dumps(identity['origin']) + '\n')
+version = json.loads((ROOT / 'package.json').read_text())['version']
+origins = [identity['origin']] + identity.get('extraOrigins', [])
+(ROOT / 'host/GeneratedOrigin.swift').write_text(
+    'let allowedExtensionOrigins = ' + json.dumps(origins) + '\nlet hostVersion = ' + json.dumps(version) + '\n')
 bundle = BUILD / 'SidechatHost.app'
 macos = bundle / 'Contents/MacOS'
 macos.mkdir(parents=True, exist_ok=True)
 info = {'CFBundleIdentifier': 'com.sidechat.host', 'CFBundleName': 'SidechatHost',
         'CFBundleDisplayName': 'Sidechat 보조 앱', 'CFBundleExecutable': 'SidechatHost',
-        'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': '0.1.1',
+        'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version,
         'CFBundleVersion': '1', 'LSUIElement': True, 'LSMinimumSystemVersion': '13.0',
         'NSHumanReadableCopyright': 'Sidechat local prototype'}
 (bundle / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))

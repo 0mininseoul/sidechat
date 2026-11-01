@@ -17,7 +17,8 @@ const bridge = new NativeBridge({
   connectNative: name => chromeApi.runtime.connectNative(name),
   consumeLastError: () => { void chromeApi?.runtime?.lastError; },
 });
-const model = new SidechatModel({ bridge });
+const manifest = chromeApi?.runtime?.getManifest?.();
+const model = new SidechatModel({ bridge, extensionVersion: manifest?.version });
 const kakao = createKakaoAdapter(bridge);
 const mock = createMockAdapter();
 const activeAdapter = () => (model.state.source === 'mock' ? mock : kakao);
@@ -27,6 +28,8 @@ const session = chromeApi?.storage?.session;
 
 const errors = {
   CONNECT_FAILED: '보조 프로그램에 연결할 수 없어요. 설치 상태를 확인한 뒤 다시 연결해 주세요.',
+  HOST_UPDATE_NEEDED: '보조 프로그램이 오래됐어요. 새 버전을 설치해 주세요.',
+  EXTENSION_UPDATE_NEEDED: manifest?.update_url ? '확장이 오래됐어요. 확장 업데이트를 기다려 주세요.' : '확장이 오래됐어요. 확장 관리 화면에서 다시 불러와 주세요.',
   DISCONNECTED: '보조 프로그램과의 연결이 끊겼어요. 다시 연결해 주세요.',
   TIMEOUT: '응답 시간이 초과되어 연결을 종료했어요. 다시 연결해 주세요.',
   INVALID_RESPONSE: '응답 형식을 확인할 수 없어 연결을 종료했어요.',

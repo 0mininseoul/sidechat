@@ -8,9 +8,11 @@ const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper'];
 export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
+const VERSION = /^\d+\.\d+\.\d+$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'system', 'date', 'unknown']);
 const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
+export const MIN_HOST_VERSION = '0.1.2';
 export const MAX_PAGE_ROOMS = 20;
 export const MAX_TEXT = 10000;
 export const MAX_SMALL_REQUEST = 65536;
@@ -117,13 +119,27 @@ const DATA = {
   getWallpaper: isImage,
 };
 
+const versionOf = value => (typeof value === 'string' && VERSION.test(value) ? value : '0.0.0');
+
+export function compareVersions(a, b) {
+  const [left, right] = [a, b].map(value => versionOf(value).split('.').map(Number));
+  const part = left.findIndex((number, index) => number !== right[index]);
+  if (part < 0) return 0;
+  return left[part] < right[part] ? -1 : 1;
+}
+
+export function versionProblem({ hostVersion, minExtensionVersion }, extensionVersion) {
+  if (compareVersions(hostVersion, MIN_HOST_VERSION) < 0) return 'HOST_UPDATE_NEEDED';
+  return compareVersions(extensionVersion, minExtensionVersion) < 0 ? 'EXTENSION_UPDATE_NEEDED' : null;
+}
+
+// A newer host may know more, so extra keys and commands are left out instead of refused.
 function validateHello(data) {
-  if (!objectWithKeys(data, ['readOnly', 'capabilities']) || typeof data.readOnly !== 'boolean' || !Array.isArray(data.capabilities)) invalid();
+  if (data === null || typeof data !== 'object' || Array.isArray(data) || typeof data.readOnly !== 'boolean' || !Array.isArray(data.capabilities)) invalid();
   const capabilities = new Set(data.capabilities);
-  if (capabilities.size !== data.capabilities.length || !BASE_COMMANDS.every(c => capabilities.has(c))
-    || !data.capabilities.every(c => COMMANDS.includes(c))) invalid();
+  if (capabilities.size !== data.capabilities.length || !BASE_COMMANDS.every(c => capabilities.has(c))) invalid();
   if (data.readOnly !== !data.capabilities.some(c => WRITE_COMMANDS.has(c))) invalid();
-  return { readOnly: data.readOnly, capabilities: [...data.capabilities] };
+  return { readOnly: data.readOnly, capabilities: data.capabilities.filter(c => COMMANDS.includes(c)), hostVersion: versionOf(data.hostVersion), minExtensionVersion: versionOf(data.minExtensionVersion) };
 }
 
 function validateList(data, command) {

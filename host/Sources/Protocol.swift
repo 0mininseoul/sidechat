@@ -19,6 +19,12 @@ let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sen
 // Commands this build answers; hello advertises exactly these.
 let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper"]
 let requestWindowSeconds: TimeInterval = 60
+// Extensions older than this send requests this host refuses.
+let minimumExtensionVersion = "0.1.2"
+
+func originAllowed(_ origin: String, allowed: [String]) -> Bool {
+    allowed.contains(origin) && origin.range(of: "\\Achrome-extension://[a-p]{32}/\\z", options: .regularExpression) != nil
+}
 
 // Caps the request rate instead of the session total, so an open panel can keep
 // re-reading the visible list while a runaway caller is still stopped.

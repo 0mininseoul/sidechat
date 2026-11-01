@@ -6,9 +6,7 @@ signal(SIGPIPE, SIG_IGN)
 let transport = NativeTransport()
 let arguments = CommandLine.arguments
 // A build-time constant is mandatory. Origin is never accepted from payloads.
-guard arguments.count == 2,
-      allowedExtensionOrigin.range(of: "\\Achrome-extension://[a-p]{32}/\\z", options: .regularExpression) != nil,
-      arguments[1] == allowedExtensionOrigin else {
+guard arguments.count == 2, originAllowed(arguments[1], allowed: allowedExtensionOrigins) else {
     transport.writeResponse(errorResponse(.origin))
     exit(78)
 }
@@ -42,7 +40,8 @@ while true {
             switch request.command {
             case "hello":
                 let readOnly = writeCommands.isDisjoint(with: implementedCommands)
-                guard transport.writeResponse(successResponse(id: request.id, data: ["readOnly": readOnly, "capabilities": implementedCommands])) else { finish(74) }
+                let data: [String: Any] = ["readOnly": readOnly, "capabilities": implementedCommands, "hostVersion": hostVersion, "minExtensionVersion": minimumExtensionVersion]
+                guard transport.writeResponse(successResponse(id: request.id, data: data)) else { finish(74) }
             case "openCaptureSettings":
                 openCaptureSettings()
                 guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }

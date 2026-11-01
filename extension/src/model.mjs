@@ -1,5 +1,6 @@
 import { offlineMockChats } from './mock-data.mjs';
 import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index.mjs';
+import { BridgeError, versionProblem } from './protocol.mjs';
 
 const PAGE_GAP_MS = 30;
 
@@ -12,6 +13,7 @@ export class SidechatModel {
   #setTimer;
   #clearTimer;
   #liveInterval;
+  #extensionVersion;
   #liveTimer = null;
   #active = true;
   #nextRow = 0;
@@ -19,8 +21,9 @@ export class SidechatModel {
   #slowRead = false;
   #state = { source: 'mock', chats: offlineMockChats(), selectedId: 'mock-1', connection: 'offline', listOrigin: 'offline', observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
 
-  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000 }) {
+  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0' }) {
     this.#bridge = bridge;
+    this.#extensionVersion = extensionVersion;
     this.#setTimer = (callback, delay) => setTimer(callback, delay);
     this.#clearTimer = timer => clearTimer(timer);
     this.#liveInterval = liveIntervalMs;
@@ -66,6 +69,8 @@ export class SidechatModel {
       this.#bridge.connect();
       const hello = await this.#bridge.request('hello');
       if (this.#disposed || generation !== this.#generation) return;
+      const problem = versionProblem(hello, this.#extensionVersion);
+      if (problem) throw new BridgeError(problem);
       this.#state.connection = 'connected';
       this.#state.capabilities = hello.capabilities;
       if (this.#state.source === 'mock') await this.#read('getMockChats', generation);

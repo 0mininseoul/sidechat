@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateParams, validateResponse, responseLimit, COMMANDS } from '../src/protocol.mjs';
+import { validateParams, validateResponse, responseLimit, COMMANDS, MIN_HOST_VERSION, compareVersions, versionProblem } from '../src/protocol.mjs';
 
 const ok = (command, data) => validateResponse({ version: 1, id: 'r-1', ok: true, data }, { id: 'r-1', command });
 const bad = (command, data) => assert.throws(() => ok(command, data), { code: 'INVALID_RESPONSE' }, command);
@@ -46,7 +46,6 @@ test('write commands require readOnly false and the three base commands', () => 
   assert.deepEqual(hello({ readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom'] }).data.readOnly, false);
   assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom'] }), { code: 'INVALID_RESPONSE' });
   assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats'] }), { code: 'INVALID_RESPONSE' });
-  assert.throws(() => hello({ readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'deleteMessage'] }), { code: 'INVALID_RESPONSE' });
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
@@ -86,4 +85,32 @@ test('opening the Screen Recording settings takes no params', () => {
   assert.doesNotThrow(() => validateParams('getWallpaper'));
   assert.throws(() => validateParams('getWallpaper', { screen: 1 }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateParams('openCaptureSettings', { pane: 'x' }), { code: 'INVALID_REQUEST' });
+});
+
+test('a newer host may say more than this extension knows', () => {
+  const data = ok('hello', { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'futureCommand'], hostVersion: '1.2.3', minExtensionVersion: '1.0.0', futureKey: true }).data;
+  assert.deepEqual(data.capabilities, ['hello', 'getMockChats', 'getVisibleChats', 'openRoom']);
+  assert.equal(data.hostVersion, '1.2.3');
+  assert.equal(data.minExtensionVersion, '1.0.0');
+  assert.equal(ok('hello', { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'futureWrite'] }).data.readOnly, true);
+});
+
+test('a hello with no versions, like an old host, reads as version zero', () => {
+  const data = ok('hello', { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] }).data;
+  assert.equal(data.hostVersion, '0.0.0');
+  assert.equal(data.minExtensionVersion, '0.0.0');
+  assert.equal(ok('hello', { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'], hostVersion: 'new', minExtensionVersion: 3 }).data.hostVersion, '0.0.0');
+});
+
+test('versions compare as numbers, part by part', () => {
+  assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
+  assert.equal(compareVersions('1.0.0', '1.0.0'), 0);
+  assert.equal(compareVersions('0.1.1', '0.1.2'), -1);
+  assert.equal(compareVersions('nonsense', '0.0.1'), -1);
+});
+
+test('a host or an extension below the other side\'s minimum is named', () => {
+  assert.equal(versionProblem({ hostVersion: MIN_HOST_VERSION, minExtensionVersion: '0.1.0' }, '0.1.0'), null);
+  assert.equal(versionProblem({ hostVersion: '0.0.0', minExtensionVersion: '0.0.0' }, '9.9.9'), 'HOST_UPDATE_NEEDED');
+  assert.equal(versionProblem({ hostVersion: '9.9.9', minExtensionVersion: '2.0.0' }, '1.9.9'), 'EXTENSION_UPDATE_NEEDED');
 });

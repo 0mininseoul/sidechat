@@ -28,7 +28,7 @@ async function populated(t) {
   model.setSource('kakao-visible');
   const connecting = model.connect();
   port.receive({ version: 1, id: port.sent.at(-1).id, ok: true, data: {
-    readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'],
+    readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'], hostVersion: '0.1.2', minExtensionVersion: '0.0.0',
   } });
   await connecting;
   const reading = model.refresh();

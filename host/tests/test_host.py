@@ -7,6 +7,7 @@ import unittest
 HOST = pathlib.Path(__file__).resolve().parents[1]
 BUILD = HOST / '.build'
 ORIGIN = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'
+SECOND_ORIGIN = 'chrome-extension://cccccccccccccccccccccccccccccccc/'
 
 
 def frame(value):
@@ -31,7 +32,7 @@ class HostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         BUILD.mkdir(exist_ok=True)
-        (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigin = "' + ORIGIN + '"\n')
+        (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigins = ' + json.dumps([ORIGIN, SECOND_ORIGIN]) + '\nlet hostVersion = "9.8.7"\n')
         cls.binary = BUILD / 'test-host'
         sources = sorted((HOST / 'Sources').glob('*.swift'))
         command = ['swiftc', '-D', 'SIDECHAT_SYNTHETIC', '-module-cache-path', str(BUILD / 'module-cache'), '-o', str(cls.binary)]
@@ -54,7 +55,8 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper']}}])
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper'],
+            'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
 
     def test_capture_settings_open_without_touching_the_system_in_tests(self):
         messages, _ = self.run_host(frame(self.request(command='openCaptureSettings')))
@@ -91,6 +93,11 @@ class HostTests(unittest.TestCase):
         payload = json.dumps(self.request()).encode()
         payload += b' ' * (65536 - len(payload))
         messages, code = self.run_host(frame(payload))
+        self.assertEqual(code, 0)
+        self.assertTrue(messages[0]['ok'])
+
+    def test_every_listed_origin_is_allowed(self):
+        messages, code = self.run_host(frame(self.request()), SECOND_ORIGIN)
         self.assertEqual(code, 0)
         self.assertTrue(messages[0]['ok'])
 

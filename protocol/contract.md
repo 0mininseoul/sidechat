@@ -50,7 +50,7 @@ All IDs and tokens use the request ID pattern.
 - Error: `{ "version": 1, "id": "...", "ok": false, "error": { "code": "...", "message": "static text" } }`
 - Malformed IDs come back as `null` and are never copied into errors.
 
-**hello:** `{ "readOnly": boolean, "capabilities": [...] }`.
+**hello:** `{ "readOnly": boolean, "capabilities": [...], "hostVersion": string, "minExtensionVersion": string }`.
 - The host lists only the commands it implements.
 - The three base commands are always present.
 - `readOnly` is true exactly when no write command (`getChatPage`, `openRoom`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`, `closeRoom`) is listed.
@@ -105,4 +105,6 @@ An `emoticon` message carries the text sent with the emoticon in `text`, or `nul
 
 **Rate limit:** at most 600 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds and puts the chat list back at its top.
 
-**Origin and host name:** the host checks the launching extension's origin and refuses other origins before processing anything. The origin is a build-time constant and is never taken from a request field. The host name is `com.sidechat.host`.
+**Origin and host name:** the host checks the launching extension's origin against a build-time list and refuses other origins before processing anything. An origin is never taken from a request field. The host name is `com.sidechat.host`.
+
+**Versions:** `hello` carries `hostVersion` and `minExtensionVersion` as `major.minor.patch`, compared part by part as numbers. The extension ends the connection with `HOST_UPDATE_NEEDED` if `hostVersion` is below its own minimum, or `EXTENSION_UPDATE_NEEDED` if its version is below `minExtensionVersion`. A `hello` without these keys counts as `0.0.0`. The extension ignores keys and commands it does not know.

@@ -34,7 +34,7 @@ test('connect uses the fixed host and sends only the versioned allowed envelope'
   const result = bridge.request('hello');
   assert.deepEqual(port.sent, [{ version: 1, id: 'sidechat-1', command: 'hello' }]);
   port.receive(hello('sidechat-1'));
-  assert.deepEqual(await result, { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] });
+  assert.deepEqual(await result, { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'], hostVersion: '0.0.0', minExtensionVersion: '0.0.0' });
   bridge.disconnect();
 });
 

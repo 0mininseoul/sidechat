@@ -29,7 +29,7 @@ function setup() {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const hello = id => ({ version: 1, id, ok: true, data: { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] } });
+const hello = id => ({ version: 1, id, ok: true, data: { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'], hostVersion: '0.1.2', minExtensionVersion: '0.0.0' } });
 const list = (id, source = 'kakao-visible') => ({ version: 1, id, ok: true, data: {
   source, observedAt: '2026-10-27T11:00:00Z', partial: true, firstRow: 0, rowCount: 1,
   chats: [{ id: source === 'mock' ? 'mock-1' : 'visible-1', title: '합성 테스트', preview: '시험용 미리보기', time: null, unreadCount: null, isSelf: false }],
@@ -38,7 +38,7 @@ const visible = (id, rooms) => ({ version: 1, id, ok: true, data: {
   source: 'kakao-visible', observedAt: '2026-10-29T11:00:00Z', partial: true, firstRow: 0, rowCount: rooms.length,
   chats: rooms.map(([title, preview], index) => ({ id: `visible-s-${index}`, title, preview, time: null, unreadCount: 0, isSelf: false })),
 } });
-const syncHello = id => ({ version: 1, id, ok: true, data: { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'getChatPage'] } });
+const syncHello = id => ({ version: 1, id, ok: true, data: { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'getChatPage'], hostVersion: '0.1.2', minExtensionVersion: '0.0.0' } });
 const rows = (id, titles, { firstRow = 0, rowCount = 100, nextRow } = {}) => ({ version: 1, id, ok: true, data: {
   source: 'kakao-visible', observedAt: '2026-10-31T11:00:00Z', partial: true, firstRow, rowCount, ...(nextRow === undefined ? {} : { nextRow }),
   chats: titles.map((title, index) => ({ id: `visible-s-${firstRow + index}`, title, preview: null, time: null, unreadCount: 0, isSelf: false })),
@@ -529,4 +529,27 @@ test('refresh starts the sync again from the top', async () => {
   await refreshing;
   assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['나']);
   assert.equal(context.model.state.synced, true);
+});
+
+test('an old host that names no version is told to update and the connection ends', async () => {
+  const { model, port } = setup();
+  model.setSource('kakao-visible');
+  const connecting = model.connect();
+  port.receive({ version: 1, id: port.sent.at(-1).id, ok: true, data: { readOnly: true, capabilities: ['hello', 'getMockChats', 'getVisibleChats'] } });
+  await connecting;
+  assert.equal(model.state.connection, 'offline');
+  assert.equal(model.state.error, 'HOST_UPDATE_NEEDED');
+  assert.equal(port.sent.length, 1);
+});
+
+test('an extension below the host\'s minimum is told so and the connection ends', async () => {
+  const { model, port } = setup();
+  model.setSource('kakao-visible');
+  const connecting = model.connect();
+  const answer = hello(port.sent.at(-1).id);
+  answer.data.minExtensionVersion = '9.0.0';
+  port.receive(answer);
+  await connecting;
+  assert.equal(model.state.connection, 'offline');
+  assert.equal(model.state.error, 'EXTENSION_UPDATE_NEEDED');
 });
