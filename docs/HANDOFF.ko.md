@@ -1,15 +1,14 @@
 # 다음 AI를 위한 인수인계
 
-2026-10-30 · 기준 저장소: `/Users/youngminpark/Desktop/개발/sidechat`
+2026-11-01 · 기준 저장소: `/Users/youngminpark/Desktop/개발/sidechat`
 
-**먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 읽기 전용 시험판이다. 2026-10-29 사용자는 출시 앱에서 방 진입·메시지 읽기·전송을 목표로 정했다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
+**먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 시험판이고, 방 진입·메시지 읽기·전송이 구현돼 있다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
 
 ## 현재 확인한 범위
 
 - Aside 1.0.1022.1·카카오톡 26.9.0, 이 Mac의 u0 우측 사이드바에서 보이는 목록 13개 수신·표시를 확인했다. 이전 검사에서 같은 호스트 응답과 화면의 이름·미리보기·시각·안 읽은 수 일치, 연결 해제 후 데이터 삭제를 확인했다. 대화 내용은 검사 출력에 포함하지 않았다.
 - 사용자가 실제 ⌘K 열기·닫기를 확인했다. Aside Light → Dark → Light 변경 시 새로고침 없이 색상 전환을 확인했다.
 - 최근 전체 자동 검사 218개가 통과했다(2026-11-01 카카오톡에서 보기 수정 후). 화면·연결181, 설치7, 호스트29, 언어 간 연결1이며 합성 파서 검사325개를 포함한다. 합성 검사 통과와 실제 기기 결과를 혼동하지 않는다.
-- 2026-10-28 사용자 요청으로 u0 Sidechat을 실제 목록 모드·연결됨·13개·오류 없음·입력/전송 비활성 상태로 열어두었다. 이는 당시 상태이며 다음 작업 때도 같다고 가정하지 않는다. 상태 확인을 위해 실제 내용을 캡처하지 않는다.
 - u1/u2는 사용자가 나중에 설치하기로 했다. 프로필별 확장·단축키는 별도이고, 같은 Mac 사용자의 보조 프로그램 등록은 공유된다.
 - 전체 대화 본문·작성/전송·백그라운드 갱신·Windows·다른 기기/버전·Aside AI 패널과 동시 표시·공개 배포는 아직 구현하지 않았다.
 - 2026-10-29 실시간 목록 갱신을 구현했다. 연결된 동안 2초마다 보이는 목록을 다시 읽고, 패널이 화면에 없으면 멈춘다. 보조 프로그램의 요청 상한은 연결당 총 64회에서 1분당 64회로 바꿨다. 합성 검사만 통과했고 실제 기기에서는 검증하지 않았다.
@@ -121,13 +120,15 @@
 
 ## 구조와 주요 파일
 
-`Aside 확장 → Native Messaging → Swift 호스트 → 공개 macOS 접근성 읽기`
+`Aside 확장 → Native Messaging → Swift 호스트 → macOS 접근성`
 
 | 경로 | 역할 |
 | --- | --- |
-| `extension/manifest.json`, `extension/sidepanel.html` | 최소 권한·우측 패널·비활성 입력창 |
+| `extension/manifest.json`, `extension/sidepanel.html` | 최소 권한·우측 패널 |
 | `extension/src/sidepanel.mjs`, `sidepanel.css` | Aside Chat을 참고한 자체 UI·색상 모드 |
 | `extension/src/bridge.mjs`, `model.mjs` | 응답 검증·수명 관리·명시적 실제 읽기·로컬 선택 |
+| `extension/src/room-model.mjs`, `resume.mjs` | 방 하나의 상태, 패널을 다시 열 때 돌아갈 곳 |
+| `host/Sources/RoomSession.swift`, `RoomParser.swift` | 방 열기·읽기·보내기·닫기, 메시지 해석 |
 | `host/Sources/VisibleReader.swift` | 실행 중인 공식 앱과 지원 창·목록 식별, `AXVisibleRows`만 읽기 |
 | `host/Sources/ChatParser.swift` | 의미 기반/관찰된26.9 구조 파서·필드/응답 상한 |
 | `host/Sources/Protocol.swift`, `main.swift` | 허용 명령·프레임·고정 오류·호스트 진입점 |
@@ -146,12 +147,12 @@ npm test
 npm run preview
 ```
 
-미리보기는 `http://127.0.0.1:41733/sidepanel.html`의 가상 UI다. 실제 연결은 확장 안에서만 가능하다. 실제 읽기는 별도 사용자 요청이 있을 때만, 내용을 반환하지 않는 개수·상태 확인으로 검증한다. 테스트를 위해 방에 들어갈 필요가 없다.
+미리보기는 `http://127.0.0.1:41733/sidepanel.html`의 가상 UI다. 실제 연결은 확장 안에서만 가능하다. 실제 기기 시험은 사용자가 그때 허용한 방과 동작으로만 하고, 내용을 반환하지 않는 개수·상태 확인으로 검증한다.
 
 ## 경로와 고정 식별자
 
-- 이전 작업 경로 `/Users/youngminpark/Documents/Codex/2026-10-14/new-chat-3/work/kakao-aside-poc`는 이 저장소를 가리키는 심볼릭 링크다. 소스 사본 두 개가 아니다. 현재 u0 확장과 호스트 등록이 이 별칭을 사용하므로 임의로 삭제하지 않는다.
-- 이름 변경 전 등록: `~/Library/Application Support/Aside/NativeMessagingHosts/com.roomside.readonly.json`. 2026-10-30 이름 변경 후에는 `com.sidechat.host.json` 등록이 필요하다. 등록은 실행 직전에 사용자 확인을 받고, 기존 파일은 지우지 않는다. 새 기기에서는 빌드 후 `npm run register-host`를 사용하며 다른 등록을 덮어쓰지 않는다.
+- 이전 작업 경로 `/Users/youngminpark/Documents/Codex/2026-10-14/new-chat-3/work/kakao-aside-poc`는 이 저장소를 가리키는 심볼릭 링크다. 소스 사본 두 개가 아니다. 예전 등록 `com.roomside.readonly.json`이 이 별칭을 가리키므로 임의로 삭제하지 않는다.
+- 이름 변경 전 등록: `~/Library/Application Support/Aside/NativeMessagingHosts/com.roomside.readonly.json`. 지금 쓰는 등록은 `com.sidechat.host.json`이고 메인 체크아웃의 `build/SidechatHost.app`을 가리킨다. 등록을 바꿀 때는 실행 직전에 사용자 확인을 받고, 기존 파일은 지우지 않는다. 새 기기에서는 빌드 후 `npm run register-host`를 사용하며 다른 등록을 덮어쓰지 않는다.
 - 확장 ID: `laoedijibnkgoonhaalkmpgleabchfmh`(유지); 호스트: `com.sidechat.host`; 번들 ID: `com.sidechat.host`; 보조 앱: `build/SidechatHost.app`.
 - 앱 이름은 Sidechat이다. 2026-10-30 내부 파일명·클래스명·식별자를 `Roomside`에서 Sidechat으로 바꿨다. `build/identity.json`의 키는 공개 키이며 새 체크아웃 재현에 필요하다. 다른 `build/` 산출물은 추적하지 않는다.
 

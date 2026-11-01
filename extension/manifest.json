@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sidechat",
   "version": "0.1.1",
-  "description": "독립적인 읽기 전용 사이드바. 가상 대화와 현재 화면에 보이는 목록의 미리보기를 로컬에서 표시합니다.",
+  "description": "브라우저 사이드바에서 카카오톡 대화를 읽고 보내는 개인용 시험판입니다.",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
