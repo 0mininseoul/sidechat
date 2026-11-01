@@ -29,6 +29,7 @@ export class RoomModel {
   #halted = false;
   #nextAttachment = 0;
   #captureHelp = false;
+  #captures = Promise.resolve();
   #listeners = new Set();
 
   constructor({ adapter, listModel, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), roomIntervalMs = 2000 }) {
@@ -224,14 +225,23 @@ export class RoomModel {
     if (!this.#token || (existing && !(retry && existing.status === 'error'))) return;
     const generation = this.#generation;
     this.#set({ images: { ...this.#state.images, [imageId]: { status: 'loading' } } });
-    let entry;
-    try {
-      const image = await this.#adapter.getImage(this.#token, imageId);
-      entry = { status: 'ready', url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height };
-    } catch (error) {
-      entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
-    }
-    if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+    return this.#inTurn(generation, async () => {
+      let entry;
+      try {
+        const image = await this.#adapter.getImage(this.#token, imageId);
+        entry = { status: 'ready', url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height };
+      } catch (error) {
+        entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
+      }
+      if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+    });
+  }
+
+  // The host answers in order, so a burst of captures would keep a click or a send waiting for seconds. Run one at a
+  // time, anything else only waits for the capture under way.
+  #inTurn(generation, job) {
+    this.#captures = this.#captures.then(() => (generation === this.#generation ? job() : undefined));
+    return this.#captures;
   }
 
   // Opens System Settings at Screen Recording on the user's click; afterwards photos explain the next step.
@@ -247,10 +257,12 @@ export class RoomModel {
     if (!this.#token || this.#state.dates[itemId]) return;
     const generation = this.#generation;
     this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
-    let entry;
-    try { entry = { status: 'ready', text: (await this.#adapter.getDate(this.#token, itemId)).text }; }
-    catch { entry = { status: 'fallback' }; }
-    if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
+    return this.#inTurn(generation, async () => {
+      let entry;
+      try { entry = { status: 'ready', text: (await this.#adapter.getDate(this.#token, itemId)).text }; }
+      catch { entry = { status: 'fallback' }; }
+      if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
+    });
   }
 
   async ensurePreview(url) {

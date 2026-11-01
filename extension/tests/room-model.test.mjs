@@ -62,6 +62,48 @@ test('text erased in the panel does not come back from KakaoTalk', async () => {
   assert.equal(room.state.draft, '');
 });
 
+test('captures run one at a time so a click never waits behind a burst of them', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const first = deferred();
+  adapter.next.getImage = [() => first.promise];
+  void room.ensureImage('a');
+  void room.ensureImage('b');
+  void room.ensureDate('c');
+  await settle();
+  assert.deepEqual(names(adapter).filter(name => ['getImage', 'getDate'].includes(name)), ['getImage']);
+  await room.showInKakao('a');
+  assert.ok(names(adapter).includes('showInKakao'));
+  assert.equal(names(adapter).filter(name => name === 'getImage').length, 1);
+  first.resolve({ mime: 'image/jpeg', base64: 'AA==', width: 1, height: 1 });
+  await settle();
+  assert.equal(room.state.images.a.status, 'ready');
+  assert.deepEqual(names(adapter).filter(name => ['getImage', 'getDate'].includes(name)), ['getImage', 'getImage', 'getDate']);
+});
+
+test('a capture still waiting is dropped when the room closes', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const first = deferred();
+  adapter.next.getImage = [() => first.promise];
+  void room.ensureImage('a');
+  void room.ensureImage('b');
+  await settle();
+  await room.close();
+  first.resolve({ mime: 'image/jpeg', base64: 'AA==', width: 1, height: 1 });
+  await settle();
+  assert.equal(names(adapter).filter(name => name === 'getImage').length, 1);
+});
+
+test('a failed capture does not stop the ones behind it', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('CAPTURE_DENIED'))];
+  await Promise.all([room.ensureImage('a'), room.ensureImage('b')]);
+  assert.equal(room.state.images.a.status, 'error');
+  assert.equal(names(adapter).filter(name => name === 'getImage').length, 2);
+});
+
 test('a room waits for the connection it is opened on', async () => {
   const { adapter, room } = setup();
   const ready = deferred();
