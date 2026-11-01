@@ -54,6 +54,10 @@ while true {
             case "openCaptureSettings":
                 openCaptureSettings()
                 guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }
+            case "getDiagnostics":
+                var data = diagnostics()
+                data["hostVersion"] = hostVersion
+                guard transport.writeResponse(successResponse(id: request.id, data: data)) else { finish(74) }
             case "openAccessibilitySettings":
                 requestAccessibility()
                 guard transport.writeResponse(successResponse(id: request.id, data: ["opened": true])) else { finish(74) }

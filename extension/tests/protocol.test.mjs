@@ -49,7 +49,13 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 18);
+  assert.equal(COMMANDS.length, 19);
+  assert.doesNotThrow(() => validateParams('getDiagnostics', undefined));
+  const report = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: null, trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
+  assert.deepEqual(ok('getDiagnostics', report).data, report);
+  bad('getDiagnostics', { ...report, title: '합성' });
+  bad('getDiagnostics', { ...report, kakaoVersion: 3 });
+  bad('getDiagnostics', { ...report, publicWindows: '0' });
   assert.doesNotThrow(() => validateParams('openAccessibilitySettings', undefined));
   assert.deepEqual(ok('openAccessibilitySettings', { opened: true }).data, { opened: true });
   assert.doesNotThrow(() => validateParams('claimHost', undefined));

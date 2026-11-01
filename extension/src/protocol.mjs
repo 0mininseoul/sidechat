@@ -4,7 +4,7 @@ export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
-const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings'];
+const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics'];
 export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
@@ -124,6 +124,9 @@ const DATA = {
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
   claimHost: d => objectWithKeys(d, ['claimed']) && d.claimed === true,
   openAccessibilitySettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
+  getDiagnostics: d => objectWithKeys(d, ['hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'])
+    && boundedText(d.hostVersion, 32) && boundedText(d.macOS, 32) && boundedText(d.kakaoVersion, 32, true) && typeof d.trusted === 'boolean'
+    && typeof d.captureAllowed === 'boolean' && isCount(d.publicWindows, false) && isCount(d.serverWindows, false),
   getWallpaper: isImage,
 };
 

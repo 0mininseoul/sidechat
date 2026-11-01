@@ -5,6 +5,7 @@ import { createKakaoAdapter } from './kakao-adapter.mjs';
 import { shouldSend } from './compose.mjs';
 import { element, renderList } from './view-list.mjs';
 import { errorHelp } from './errors.mjs';
+import { diagnosticText } from './diagnostics.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
@@ -202,6 +203,14 @@ $('conn').addEventListener('click', async () => {
   if (model.state.connection === 'connected') saveLive(localStorage, true);
 });
 $('refresh').addEventListener('click', () => { void model.refresh(); });
+$('diagnose').addEventListener('click', async () => {
+  const { connection, rowCount, error } = model.state;
+  const host = connection === 'connected' ? await bridge.request('getDiagnostics').catch(() => null) : null;
+  const text = diagnosticText({ extensionVersion: manifest?.version, theme, connection, rowCount, error, host });
+  const copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
+  $('diagnose-label').textContent = copied ? '복사했어요' : '복사하지 못했어요';
+  setTimeout(() => { $('diagnose-label').textContent = '진단 복사'; }, 1500);
+});
 $('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
 $('list-body').addEventListener('scroll', () => {
   const body = $('list-body');
