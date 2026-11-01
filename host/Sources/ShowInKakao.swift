@@ -9,3 +9,11 @@ func bringForward(window: AXUIElement, pid: pid_t) {
     _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     NSRunningApplication(processIdentifier: pid)?.activate()
 }
+
+extension KakaoApp {
+    // Only reads, and lives here so nothing else touches this attribute. NSWorkspace only learns the front app from a
+    // run loop and the host has none, so KakaoTalk is asked directly (measured 2026-11-01).
+    static var isFrontmost: Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains { copy(element($0), kAXFrontmostAttribute) as? Bool == true }
+    }
+}
