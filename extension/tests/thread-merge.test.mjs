@@ -51,3 +51,19 @@ test('reports a gap when nothing overlaps', () => {
   assert.deepEqual(texts(older), ['c']);
   assert.equal(older.prepended, 0);
 });
+
+test('a time that moves to a newer message in the same minute still overlaps', () => {
+  // KakaoTalk shows a time only on the last message of each minute, so the message before loses it.
+  const before = [m('x', { time: '오후 2:58' }), m('a', { time: '오후 2:59' }), m('b', { time: '오후 3:00' })];
+  const after = [m('a', { time: '오후 2:59' }), m('b', { time: null }), m('c', { time: '오후 3:00' })];
+  const result = mergeThread(before, after, 'bottom');
+  assert.equal(result.gap, false);
+  assert.deepEqual(texts(result), ['x', 'a', 'b', 'c']);
+  assert.equal(result.appended, 1);
+  assert.equal(result.messages[2].time, null);
+});
+
+test('two times that are both shown and differ still mean different messages', () => {
+  assert.equal(mergeThread([m('a', { time: '오후 2:59' })], [m('a', { time: '오후 3:01' }), m('z')], 'bottom').gap, true);
+  assert.equal(mergeThread([m('a', { time: '오후 3:01' })], [m('a', { time: '오후 2:59' })], 'older').gap, true);
+});

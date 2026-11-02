@@ -16,13 +16,62 @@ func draftUnchanged(current: String, draftAtOpen: String) -> Bool {
     normalizeForConfirm(current) == normalizeForConfirm(draftAtOpen)
 }
 
-// A send is confirmed when one more of my messages with the same text appears than before it.
-func confirmSent(text: String, before: [String], timeout: TimeInterval, interval: TimeInterval = 0.3, read: () throws -> [String]) -> Bool {
+// One message as a send check compares it. KakaoTalk shows a time only on the last message of each minute, so a
+// message loses its time when a newer one arrives; a missing time matches any time.
+struct SentCheckItem {
+    let kind: String
+    let mine: Bool
+    let sender: String?
+    let time: String?
+    let text: String
+
+    init(kind: String, mine: Bool, sender: String? = nil, time: String? = nil, text: String = "") {
+        self.kind = kind
+        self.mine = mine
+        self.sender = sender
+        self.time = time
+        self.text = normalizeForConfirm(text)
+    }
+
+    init(_ message: [String: Any]) {
+        self.init(kind: message["kind"] as? String ?? "", mine: message["mine"] as? Bool ?? false, sender: message["sender"] as? String,
+                  time: message["time"] as? String, text: message["text"] as? String ?? "")
+    }
+
+    func same(as other: SentCheckItem) -> Bool {
+        kind == other.kind && mine == other.mine && sender == other.sender && text == other.text
+            && (time == other.time || time == nil || other.time == nil)
+    }
+}
+
+// What a newer bottom read shows below the end of an older one: the longest end of `before` found in `after`, at its
+// first place, as the panel lines up its thread. nil when the two share nothing, as when more arrived than a read holds.
+func messagesBelow(_ before: [SentCheckItem], in after: [SentCheckItem]) -> [SentCheckItem]? {
+    guard !before.isEmpty else { return after }
+    for length in stride(from: min(before.count, after.count), through: 1, by: -1) {
+        let tail = before.suffix(length)
+        for start in 0...(after.count - length) where zip(tail, after[start..<(start + length)]).allSatisfy({ $0.same(as: $1) }) {
+            return Array(after[(start + length)...])
+        }
+    }
+    return nil
+}
+
+// A send is confirmed once a message of mine that `matches` accepts shows below what the room ended with before it.
+// The bottom read keeps a fixed number of rows, so counting alone misses a send that pushed an equal message out at the
+// top; counting is left for reads that share nothing.
+func sentSeen(before: [SentCheckItem], after: [SentCheckItem], matches: (SentCheckItem) -> Bool) -> Bool {
+    guard let below = messagesBelow(before, in: after) else {
+        return after.filter { $0.mine && matches($0) }.count > before.filter { $0.mine && matches($0) }.count
+    }
+    return below.contains { $0.mine && matches($0) }
+}
+
+func confirmSent(text: String, before: [SentCheckItem], timeout: TimeInterval, interval: TimeInterval = 0.3, read: () throws -> [SentCheckItem]) -> Bool {
     let target = normalizeForConfirm(text)
-    let earlier = before.map(normalizeForConfirm).filter { $0 == target }.count
     let deadline = Date().addingTimeInterval(timeout)
     repeat {
-        if let mine = try? read(), mine.map(normalizeForConfirm).filter({ $0 == target }).count > earlier { return true }
+        if let now = try? read(), sentSeen(before: before, after: now, matches: { $0.kind == "text" && $0.text == target }) { return true }
         Thread.sleep(forTimeInterval: interval)
     } while Date() < deadline
     return false

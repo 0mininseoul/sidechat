@@ -153,9 +153,8 @@ final class RoomSession {
 
     private var stage = PhotoStage()
 
-    private func mine(token: String, kind: String) throws -> [[String: Any]] {
-        let messages = (try read(token: token, position: "bottom")["messages"] as? [[String: Any]]) ?? []
-        return messages.filter { ($0["mine"] as? Bool) == true && ($0["kind"] as? String) == kind }
+    private func bottomItems(token: String) throws -> [SentCheckItem] {
+        ((try read(token: token, position: "bottom")["messages"] as? [[String: Any]]) ?? []).map(SentCheckItem.init)
     }
 
     private func focusedElement(_ app: AXUIElement) -> AXUIElement? {
@@ -182,7 +181,7 @@ final class RoomSession {
         guard draftUnchanged(current: current, draftAtOpen: draftAtOpen) else {
             return ["status": "draftChanged", "draft": String(String.UnicodeScalarView(current.unicodeScalars.prefix(10_000)))]
         }
-        let before = try mine(token: token, kind: "text").compactMap { $0["text"] as? String }
+        let before = try bottomItems(token: token)
         guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success,
               normalizeForConfirm(KakaoApp.string(field, kAXValueAttribute) ?? "") == normalizeForConfirm(text) else {
             _ = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, current as CFString)
@@ -199,7 +198,7 @@ final class RoomSession {
             }
             for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
         }
-        let sent = confirmSent(text: text, before: before, timeout: 5) { try mine(token: token, kind: "text").compactMap { $0["text"] as? String } }
+        let sent = confirmSent(text: text, before: before, timeout: 5) { try bottomItems(token: token) }
         return ["status": sent ? "sent" : "unconfirmed", "draft": NSNull()]
     }
 
@@ -234,7 +233,7 @@ final class RoomSession {
         let (_, app) = try app()
         let window = try sendWindow(token: token)
         guard let field = input(of: window) else { throw HostError.roomUnavailable }
-        let before = try mine(token: token, kind: "photo").count
+        let before = try bottomItems(token: token)
         _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
         guard let focused = focusedElement(app), CFEqual(focused, field) else { throw HostError.structure }
         try withTemporaryPasteboard(.general, items: photos, type: .png) {
@@ -249,7 +248,7 @@ final class RoomSession {
         stage.clear(token: token)
         let deadline = Date().addingTimeInterval(5)
         repeat {
-            if (try? mine(token: token, kind: "photo").count) ?? 0 > before { return ["status": "sent"] }
+            if let now = try? bottomItems(token: token), sentSeen(before: before, after: now, matches: { $0.kind == "photo" }) { return ["status": "sent"] }
             Thread.sleep(forTimeInterval: 0.3)
         } while Date() < deadline
         return ["status": "unconfirmed"]

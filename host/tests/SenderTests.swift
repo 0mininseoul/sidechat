@@ -10,11 +10,26 @@ enum SenderTests {
         ParserTests.check(draftUnchanged(current: "쓰던 글 ", draftAtOpen: "쓰던 글"), "draft unchanged ignores trailing space")
         ParserTests.check(!draftUnchanged(current: "카카오톡에서 고친 글", draftAtOpen: "쓰던 글"), "edited draft detected")
 
+        let t = { (text: String, time: String?) in SentCheckItem(kind: "text", mine: true, time: time, text: text) }
+        let p = { (time: String?) in SentCheckItem(kind: "photo", mine: true, time: time) }
         var reads = 0
-        let seen = confirmSent(text: "안녕", before: ["이전"], timeout: 0.3, interval: 0.05) { reads += 1; return reads < 3 ? ["이전"] : ["이전", "안녕 "] }
+        let seen = confirmSent(text: "안녕", before: [t("이전", "1")], timeout: 0.3, interval: 0.05) { reads += 1; return reads < 3 ? [t("이전", "1")] : [t("이전", "1"), t("안녕 ", "2")] }
         ParserTests.check(seen && reads == 3, "new matching message confirms the send")
-        let never = confirmSent(text: "안녕", before: ["안녕"], timeout: 0.2, interval: 0.05) { ["안녕"] }
+        let never = confirmSent(text: "안녕", before: [t("안녕", "1")], timeout: 0.2, interval: 0.05) { [t("안녕", "1")] }
         ParserTests.check(!never, "an earlier identical message does not count; unconfirmed after the timeout")
+
+        // The bottom read keeps a fixed number of rows, so a new message can push an equal one of mine out at the top.
+        // The last one in a minute also hands its time to the newer one.
+        let window = [p("오후 2:58"), t("가", "오후 2:59"), p("오후 3:00")]
+        let shifted = [t("가", "오후 2:59"), p(nil), p("오후 3:00")]
+        ParserTests.check(messagesBelow(window, in: shifted)?.count == 1, "only the new photo lies below the earlier read")
+        ParserTests.check(sentSeen(before: window, after: shifted, matches: { $0.kind == "photo" }), "a photo that pushed an earlier one out is seen")
+        ParserTests.check(!sentSeen(before: window, after: window, matches: { $0.kind == "photo" }), "an unchanged room shows no send")
+        ParserTests.check(messagesBelow([t("가", "1")], in: [t("나", "2")]) == nil, "reads that share nothing give no answer")
+        ParserTests.check(!sentSeen(before: [t("가", "1"), p("1")], after: [t("나", "2"), p("2")], matches: { $0.kind == "photo" }), "without overlap an equal count is no send")
+        ParserTests.check(messagesBelow([t("가", "오후 2:59")], in: [t("가", "오후 3:01")]) == nil, "two shown times that differ are different messages")
+        let pushed = confirmSent(text: "안녕", before: [t("안녕", "오후 2:58"), t("다른 글", "오후 2:59")], timeout: 0.2, interval: 0.05) { [t("다른 글", "오후 2:59"), t("안녕 ", "오후 3:00")] }
+        ParserTests.check(pushed, "a text that pushed an identical one out is confirmed")
 
         let board = NSPasteboard(name: NSPasteboard.Name("sidechat-test-\(UUID().uuidString)"))
         board.clearContents()

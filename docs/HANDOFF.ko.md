@@ -13,6 +13,8 @@
 - **확장 다시 불러오기:** 패널을 열지 않아도 된다. `Target.createTarget`에 `background: true`와 Default 프로필의 `browserContextId`를 주어 확장의 아이콘 주소를 뒤쪽 탭으로 열고 `chrome.runtime.reload()`를 실행한다. 저장된 방과 쓰던 글이 지워지므로 먼저 개수로 확인한다.
 - **실기 결과:** 카카오톡이 다른 데스크탑(공개 접근성 창 0개)이어도 목록, 방 열기, 사진 캡처, 보내기, 패널 다시 열기가 된다. 카카오톡을 `모든 데스크탑`에 지정하지 않아도 된다.
 - **Aside 프로필 3개:** Sidechat은 `Default` 프로필에만 있다. 시험할 때는 `/Applications/Aside.app/Contents/MacOS/Aside --profile-directory=Default about:blank`로 창을 따로 연다. `Target.createTarget`은 실행 중인 Aside의 기본 프로필로 가서 Sidechat이 없는 프로필에 열릴 수 있다. 저장된 방을 읽으려면 그 빈 탭을 확장 주소로 이동한다.
+- **브랜치에만 있는 수정(2026-11-03):** 같은 분에 보낸 뒤 스레드가 끊기던 병합(`thread-merge.mjs`)과 전송 확인(`Sender.swift`의 `sentSeen`)을 고쳤다. 호스트도 바뀌었으므로 main에 합칠 때 호스트와 확장을 함께 올린다. 겹침이 정말 없을 때 지난 메시지가 멈추는 문제는 통신 규격 변경이 필요해 남겼다(사양 12c).
+- **Chrome 시험(2026-11-03):** 실제 Chrome 프로필 대신 작업 폴더의 시험용 프로필을 쓴다. `--user-data-dir`, `--remote-debugging-pipe`, `--enable-unsafe-extension-debugging`, `--use-mock-keychain`으로 띄우고 CDP `Extensions.loadUnpacked`로 확장을 넣는다. 등록 파일은 그 프로필 폴더의 `NativeMessagingHosts`에 두면 Chrome이 찾는다. 결과는 사양 12c에 있다.
 - **호스트 직접 시험:** 패널을 닫고 `build/SidechatHost.app/Contents/MacOS/SidechatHost <origin>`에 프레임을 보내면 된다. 패널과 동시에 돌리지 않는다.
 - **밤 시간에도 이 Mac에는 입력이 들어올 수 있다.** 다른 앱이 앞으로 나오면 패널이 닫히기도 했다. 화면을 차지하는 시험 전에 마지막 입력 시각과 맨 앞 앱을 확인한다.
 

@@ -1,13 +1,18 @@
 // Merge a fresh read of the visible KakaoTalk window into the thread Sidechat already shows.
 // Messages carry no stable IDs, so overlap is found by content. Volatile fields (unread counts,
-// image IDs, sizes) are excluded from the key and refreshed from the newer read.
+// image IDs, sizes) are excluded from the match and refreshed from the newer read.
 
 export function messageKey(m) {
   return JSON.stringify([m.kind, m.mine, m.sender, m.time, m.text]);
 }
 
+// KakaoTalk shows a time only on the last message of each minute, so a message loses its time when a newer one
+// arrives in the same minute. Two messages are the same when all else agrees and their times agree or one has none.
+const matchKey = m => ({ body: JSON.stringify([m.kind, m.mine, m.sender, m.text]), time: m.time ?? null });
+const same = (a, b) => a.body === b.body && (a.time === b.time || a.time === null || b.time === null);
+
 function matches(previousKeys, from, incomingKeys, start, length) {
-  for (let j = 0; j < length; j++) if (previousKeys[from + j] !== incomingKeys[start + j]) return false;
+  for (let j = 0; j < length; j++) if (!same(previousKeys[from + j], incomingKeys[start + j])) return false;
   return true;
 }
 
@@ -15,8 +20,8 @@ function matches(previousKeys, from, incomingKeys, start, length) {
 // 'older': incoming sits above; overlap is a prefix of previous, latest alignment wins.
 export function mergeThread(previous, incoming, mode) {
   if (!previous.length) return { messages: [...incoming], appended: mode === 'bottom' ? incoming.length : 0, prepended: mode === 'older' ? incoming.length : 0, gap: false };
-  const p = previous.map(messageKey);
-  const q = incoming.map(messageKey);
+  const p = previous.map(matchKey);
+  const q = incoming.map(matchKey);
   for (let k = Math.min(p.length, q.length); k > 0; k--) {
     if (mode === 'bottom') {
       for (let s = 0; s + k <= q.length; s++) {
