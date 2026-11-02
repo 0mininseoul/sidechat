@@ -4,12 +4,13 @@
 
 **먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 시험판이고, 방 진입·메시지 읽기·전송이 구현돼 있다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
 
-## 2026-11-02 베타 준비 (브랜치에만 있음)
+## 2026-11-02 베타 준비 (main 병합, Aside에 올림)
 
-`claude/sidebar-ui-redesign-b24c92`에 커밋했고 main에는 합치지 않았다. Aside는 main의 코드를 쓰므로 사용자의 패널은 그대로다. 합치려면 호스트와 확장을 함께 올려야 한다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(DRAFT), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.
+사용자 승인으로 main에 합쳤고, 이 Mac의 Aside는 확장 0.1.2와 새 호스트로 돈다. 앞으로 호스트와 확장은 함께 올린다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(DRAFT, 승인 대기), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.
 
 - **만든 것:** 대상 방 확인(AC9), 시각 형식 멈춤, 허용 출처 목록, `hello` 버전 규칙, 호스트 잠금(`claimHost`, `HOST_BUSY`), 샘플을 미리보기로 이동, 오류별 안내(`errors.mjs`), `진단 복사`, 터미널 테마.
-- **확인:** 자동 검사 통과. 패널은 미리보기와 가짜 호스트로, 호스트는 직접 실행으로 실제 카카오톡에서 확인했다(사양 12c의 2026-11-02).
+- **확인:** 자동 검사 통과. 호스트는 직접 실행으로, 병합 뒤에는 실제 Aside 패널로 나와의 채팅에서 확인했다(사양 12c의 2026-11-02). 오류 안내 화면, `진단 복사`, 터미널 테마는 미리보기와 가짜 호스트로만 확인했다.
+- **확장 다시 불러오기:** 패널을 열지 않아도 된다. `Target.createTarget`에 `background: true`와 Default 프로필의 `browserContextId`를 주어 확장의 아이콘 주소를 뒤쪽 탭으로 열고 `chrome.runtime.reload()`를 실행한다. 저장된 방과 쓰던 글이 지워지므로 먼저 개수로 확인한다.
 - **실기 결과:** 카카오톡이 다른 데스크탑(공개 접근성 창 0개)이어도 목록, 방 열기, 사진 캡처, 보내기, 패널 다시 열기가 된다. 카카오톡을 `모든 데스크탑`에 지정하지 않아도 된다.
 - **Aside 프로필 3개:** Sidechat은 `Default` 프로필에만 있다. 시험할 때는 `/Applications/Aside.app/Contents/MacOS/Aside --profile-directory=Default about:blank`로 창을 따로 연다. `Target.createTarget`은 실행 중인 Aside의 기본 프로필로 가서 Sidechat이 없는 프로필에 열릴 수 있다. 저장된 방을 읽으려면 그 빈 탭을 확장 주소로 이동한다.
 - **호스트 직접 시험:** 패널을 닫고 `build/SidechatHost.app/Contents/MacOS/SidechatHost <origin>`에 프레임을 보내면 된다. 패널과 동시에 돌리지 않는다.
