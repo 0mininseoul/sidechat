@@ -8,7 +8,7 @@
 
 **기술:** Swift(`swiftc`), Chrome Native Messaging, ES 모듈, `node --test`, Python `unittest`.
 
-**사양:** [docs/beta-release-spec.ko.md](beta-release-spec.ko.md)(DRAFT), [docs/room-access-spec.ko.md](room-access-spec.ko.md)(개정 4, 승인됨), [protocol/contract.md](../protocol/contract.md).
+**사양:** [docs/beta-release-spec.ko.md](beta-release-spec.ko.md)(2026-11-02 승인), [docs/room-access-spec.ko.md](room-access-spec.ko.md)(개정 4, 승인됨), [protocol/contract.md](../protocol/contract.md).
 
 ## 전체 제약
 

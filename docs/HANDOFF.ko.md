@@ -6,7 +6,7 @@
 
 ## 2026-11-02 베타 준비 (main 병합, Aside에 올림)
 
-사용자 승인으로 main에 합쳤고, 이 Mac의 Aside는 확장 0.1.2와 새 호스트로 돈다. 앞으로 호스트와 확장은 함께 올린다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(DRAFT, 승인 대기), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.
+사용자 승인으로 main에 합쳤고, 이 Mac의 Aside는 확장 0.1.2와 새 호스트로 돈다. 앞으로 호스트와 확장은 함께 올린다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(2026-11-02 승인), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.
 
 - **만든 것:** 대상 방 확인(AC9), 시각 형식 멈춤, 허용 출처 목록, `hello` 버전 규칙, 호스트 잠금(`claimHost`, `HOST_BUSY`), 샘플을 미리보기로 이동, 오류별 안내(`errors.mjs`), `진단 복사`, 터미널 테마.
 - **확인:** 자동 검사 통과. 호스트는 직접 실행으로, 병합 뒤에는 실제 Aside 패널로 나와의 채팅에서 확인했다(사양 12c의 2026-11-02). 오류 안내 화면, `진단 복사`, 터미널 테마는 미리보기와 가짜 호스트로만 확인했다.
