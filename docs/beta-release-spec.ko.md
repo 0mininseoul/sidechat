@@ -186,7 +186,7 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 - **0번 단계, 다른 사람 방 전송(2026-11-03, 끝남):** 사용자가 나와의 채팅과 `시험방A` 방에서만 실제 전송을 허용했다. 실제 Aside 패널로 `시험방A` 방에 글 한 건을 보냈고 2.9초에 보낸 것으로 확인됐다([사양 12c](room-access-spec.ko.md)).
 - **공증(2026-11-03):** 기존 App Store Connect API 키의 키체인 프로필(`ping-notary`)로 호스트 사본을 Developer ID·강화 런타임으로 서명해 공증에 보냈고 `Accepted`였다. 티켓을 붙인 뒤 Gatekeeper가 `Notarized Developer ID`로 받아들였다. 공증된 사본으로 목록 전체, 나와의 채팅 열기·읽기, 지난 메시지가 됐다. 카카오톡이 같은 데스크탑에 있을 때와, 공개 창이 0개인 전체 화면 상태 모두 확인했다.
 - **평소 Chrome 등록(2026-11-03, 사용자 허용):** 평소 Chrome(프로필 하나, tnsb5373 계정)의 `NativeMessagingHosts/com.sidechat.host.json`을 main의 설치 스크립트로 만들었다. 내용은 Aside 등록과 같다. 확장은 사용자가 `chrome://extensions`에서 직접 넣었고 `⌘K`로 패널이 열리는 것까지 확인했다(사용자 확인).
-- **개인정보 처리방침 공개(2026-11-03):** [처리방침](privacy-policy.ko.md)을 완성하고 Vercel 프로젝트 `sidechat`(개인 계정)에 올렸다. 문의처는 contact@ascentum.co.kr(사용자 지정). `sidechat.youngmin.app`은 프로젝트에 붙였다. 가비아는 .app 도메인에 레코드 추가를 막아서(SSL 필수 안내), 가비아의 이름 서버를 Vercel(`ns1.vercel-dns.com`, `ns2.vercel-dns.com`)로 바꾸는 방법을 쓴다. `youngmin.app`은 Vercel 계정에만 올렸고 sidechat 프로젝트에는 붙이지 않았다. 이름 서버 변경은 사용자가 가비아에서 한다.
+- **개인정보 처리방침 공개(2026-11-03):** [처리방침](privacy-policy.ko.md)을 완성하고 Vercel 프로젝트 `sidechat`(개인 계정)에 올렸다. 문의처는 contact@ascentum.co.kr(사용자 지정). 가비아는 .app 도메인에 레코드 추가를 막아서(SSL 필수 안내), youngmin.app의 이름 서버를 Vercel(`ns1.vercel-dns.com`, `ns2.vercel-dns.com`)로 바꿨다(값은 Aside CLI로 채우고, 안전잠금 해제 동의·소유자 인증·적용은 사용자). `youngmin.app`은 Vercel 계정에만 있고 sidechat 프로젝트에는 `sidechat.youngmin.app`만 붙어 있다. 같은 날 https://sidechat.youngmin.app/privacy 가 HTTPS로 열렸다.
 - **사용량 받는 곳(2026-11-03):** 사용자가 스프레드시트를 만들었다. 받는 코드(`usage/apps-script.gs`, `@OnlyCurrentDoc`)를 시트의 Apps Script 프로젝트 `Sidechat 사용량`에 넣고 웹 앱(실행: 소유자, 접근: 모든 사용자)으로 배포했다. 권한 허용은 사용자가 했다. 주소는 `usage/endpoint.txt`에 있다. 형식이 틀린 요청은 `BAD_FIELDS`·`BAD_JSON`으로 거절됐고, 설치 ID가 전부 0인 시험 줄 하나가 `usage` 시트에 쌓였다(모르는 항목은 버림). 시트 공유는 사용자가 "제한됨"으로 바꿨다. 보내는 쪽(보조 프로그램)은 2번 단계에서 설치 앱의 동의와 함께 만든다.
 - **2~3번과 5번 단계:** 승인이나 계정이 필요하다. 목록은 [구현 계획](beta-release-plan.ko.md)의 B절에 있다.
 
@@ -215,7 +215,7 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 
 ## 의존
 
-- 공증 자격 증명(있음, `ping-notary`), 호스팅(Vercel, 가비아 이름 서버 변경은 사용자가 한다), 사용량용 Google 스프레드시트(있음, Apps Script 배포 남음).
+- 공증 자격 증명(있음, `ping-notary`), 호스팅(Vercel, `sidechat.youngmin.app` 연결 끝남), 사용량용 Google 스프레드시트(있음, Apps Script 배포 남음).
 - Chrome 웹 스토어 개발자 등록(사용자가 직접 결제한다).
 - 실제 사용자 5명.
 
