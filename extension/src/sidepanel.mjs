@@ -9,6 +9,7 @@ import { diagnosticText } from './diagnostics.mjs';
 import { renderThread, renderTray } from './view-room.mjs';
 import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
+import { reportUsage, usageLabel, usageTitle } from './usage.mjs';
 import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
 import { forgetLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from './resume.mjs';
@@ -64,6 +65,9 @@ let unavailableChat = null;
 let lastFirstKey = null;
 let keptChat = null;
 let theme = readTheme(localStorage);
+// The host's answer to setUsage while connected; null when unknown or not connected.
+let usage = null;
+let usageAsked = false;
 const openedPhotos = new Set();
 
 function applyTheme() {
@@ -109,9 +113,26 @@ function openLink(url) {
   else window.open(url, '_blank', 'noopener');
 }
 
+function renderUsage() {
+  const shown = usage !== null && model.state.connection === 'connected';
+  $('usage').hidden = !shown;
+  $('usage-label').textContent = usageLabel(usage?.consent);
+  $('usage').title = usageTitle(usage?.consent);
+}
+
+async function syncUsage(params) {
+  const reply = await reportUsage(bridge, model.state.capabilities, params);
+  if (reply && model.state.connection === 'connected') usage = reply;
+  renderUsage();
+}
+
 function renderListView(state) {
   const visible = state.source !== 'mock';
   const connected = state.connection === 'connected';
+  // Once per connection the panel reports its theme and learns whether usage is on.
+  if (connected && visible && !usageAsked) { usageAsked = true; void syncUsage({ theme }); }
+  if (!connected) { usageAsked = false; usage = null; }
+  renderUsage();
   const syncing = visible && connected && state.capabilities.includes('getChatPage') && !state.synced;
   $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
@@ -211,11 +232,12 @@ $('refresh').addEventListener('click', () => { void model.refresh(); });
 $('diagnose').addEventListener('click', async () => {
   const { connection, rowCount, error } = model.state;
   const host = connection === 'connected' ? await bridge.request('getDiagnostics').catch(() => null) : null;
-  const text = diagnosticText({ extensionVersion: manifest?.version, theme, connection, rowCount, error, host });
+  const text = diagnosticText({ extensionVersion: manifest?.version, theme, connection, rowCount, error, host, installId: usage?.installId });
   const copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
   $('diagnose-label').textContent = copied ? '복사했어요' : '복사하지 못했어요';
   setTimeout(() => { $('diagnose-label').textContent = '진단 복사'; }, 1500);
 });
+$('usage').addEventListener('click', () => { void syncUsage({ consent: usage?.consent !== true }); });
 $('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
 $('list-body').addEventListener('scroll', () => {
   const body = $('list-body');
@@ -228,6 +250,7 @@ for (const button of document.querySelectorAll('.theme-toggle')) {
     theme = otherTheme(theme);
     saveTheme(localStorage, theme);
     applyTheme();
+    if (usage) void syncUsage({ theme });
     void refreshPicture();
     if ($('panel').classList.contains('is-room')) renderRoom(room.state);
   });

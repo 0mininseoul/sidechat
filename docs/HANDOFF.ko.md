@@ -14,6 +14,8 @@
 - **시험방A 방:** 사용자가 실제 전송을 허용했다(글 "Sidechat 전송 테스트예요" 한 건, 사진 없음, Aside 패널). 2026-11-03 두 번째 시도에서 보냈다(사양 12c). 스크립트는 입력이 30초 없을 때만 시작한다.
 - **공증본, 다른 데스크탑:** 시험용 Chrome을 전체 화면으로 두어 카카오톡 공개 창이 0개인 상태에서 공증본이 목록·방 열기·읽기·지난 메시지를 했다.
 
+- **2번 단계 만들기(같은 날):** `installer/`(SwiftUI 설치 앱), `host/Sources/Usage.swift`, `extension/src/usage.mjs`, `scripts/package.py`. `npm run package`가 `build/release/Sidechat-<버전>.dmg`를 공증까지 만든다(약 6분, 키체인 프로필 `ping-notary`). 설치 앱 시험은 `SIDECHAT_TEST_HOME=<폴더>`로 하고, 실행은 `open -n --env SIDECHAT_TEST_HOME=… build/release/Sidechat.app`로 한다. 실행 파일을 직접 띄우면 창이 안 생길 수 있다(LaunchServices로 열어야 첫 창이 뜬다). 시험 결과는 구현 계획의 "2번 단계 결과".
+
 ## 2026-11-02 베타 준비 (main 병합, Aside에 올림)
 
 사용자 승인으로 main에 합쳤고, 이 Mac의 Aside는 확장 0.1.2와 새 호스트로 돈다. 앞으로 호스트와 확장은 함께 올린다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(2026-11-02 승인), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.

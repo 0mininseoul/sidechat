@@ -226,6 +226,7 @@ import Darwin
         try SenderTests.run()
         try StabilityTests.run()
         try RoomReadTests.run()
+        try UsageTests.run()
         print("\(checks) synthetic parser checks passed")
     }
 }

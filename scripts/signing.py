@@ -11,3 +11,13 @@ def signing_identity(listing, override):
         return override or '-'
     found = re.findall(r'"(Apple Development: [^"]+)"', listing)
     return found[0] if found else '-'
+
+
+def release_identity(listing, override):
+    """SIDECHAT_RELEASE_IDENTITY if set, else the first Developer ID Application identity. Notarization accepts nothing else."""
+    if override:
+        return override
+    found = re.findall(r'"(Developer ID Application: [^"]+)"', listing)
+    if not found:
+        raise SystemExit('No Developer ID Application identity; a release cannot be notarized')
+    return found[0]

@@ -5,13 +5,17 @@ const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
 const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics'];
-export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS];
+// Touches only Sidechat's own usage file (spec 7.10).
+const USAGE_COMMANDS = ['setUsage'];
+export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS, ...USAGE_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'system', 'date', 'unknown']);
 const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
+const THEMES = new Set(['glass', 'terminal']);
+const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MIN_HOST_VERSION = '0.1.2';
 export const MAX_PAGE_ROOMS = 20;
 export const MAX_TEXT = 10000;
@@ -84,6 +88,8 @@ const PARAMS = {
   sendPhotos: p => objectWithKeys(p, ['roomToken', 'stageIds', 'requestId']) && isId(p.roomToken) && isId(p.requestId)
     && Array.isArray(p.stageIds) && p.stageIds.length >= 1 && p.stageIds.length <= 10 && p.stageIds.every(isId) && new Set(p.stageIds).size === p.stageIds.length,
   closeRoom: p => objectWithKeys(p, ['roomToken', 'draft']) && isId(p.roomToken) && codePoints(p.draft, MAX_TEXT),
+  setUsage: p => p !== null && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(key => key === 'consent' || key === 'theme')
+    && (!Object.hasOwn(p, 'consent') || typeof p.consent === 'boolean') && (!Object.hasOwn(p, 'theme') || THEMES.has(p.theme)),
 };
 
 export function validateParams(command, params) {
@@ -128,6 +134,8 @@ const DATA = {
     && boundedText(d.hostVersion, 32) && boundedText(d.macOS, 32) && boundedText(d.kakaoVersion, 32, true) && typeof d.trusted === 'boolean'
     && typeof d.captureAllowed === 'boolean' && isCount(d.publicWindows, false) && isCount(d.serverWindows, false),
   getWallpaper: isImage,
+  setUsage: d => objectWithKeys(d, ['consent', 'installId']) && (d.consent === null || typeof d.consent === 'boolean')
+    && (d.installId === null || (typeof d.installId === 'string' && INSTALL_ID.test(d.installId))),
 };
 
 const versionOf = value => (typeof value === 'string' && VERSION.test(value) ? value : '0.0.0');

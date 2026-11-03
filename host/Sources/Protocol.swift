@@ -15,11 +15,13 @@ let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate"
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that take no params and change nothing in KakaoTalk.
 let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics"]
+// Commands that take params and touch only Sidechat's own files.
+let usageCommands = ["setUsage"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
 let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
 let minimumExtensionVersion = "0.1.2"
@@ -150,6 +152,8 @@ func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
         guard keys(["roomToken", "stageIds", "requestId"]), isIdentifier(params["roomToken"]), isIdentifier(params["requestId"]),
               let ids = params["stageIds"] as? [Any], (1...10).contains(ids.count), ids.allSatisfy(isIdentifier) else { return false }
         return Set(ids.compactMap { $0 as? String }).count == ids.count
+    case "setUsage":
+        return usageSettingsValid(params)
     case "closeRoom":
         return keys(["roomToken", "draft"]) && isIdentifier(params["roomToken"]) && isText(params["draft"], max: 10_000)
     default:
@@ -183,11 +187,11 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands).contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands + usageCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
     let params = fields["params"] as? [String: Any]
-    guard (listCommands + roomCommands).contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
+    guard (listCommands + roomCommands + usageCommands).contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
     guard command == "stagePhoto" || bytes.count <= maximumSmallRequestBytes else { throw RequestFailure(error: .requestLarge, id: id) }
     guard params.map({ paramsValid(command, $0) }) ?? true else { throw RequestFailure(error: .request, id: id) }
     return Request(id: id, command: command, params: params ?? [:])

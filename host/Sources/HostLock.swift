@@ -22,6 +22,15 @@ final class HostLock {
     }
 }
 
+// Usage numbers live next to the lock (spec 7.10).
+func usageFolder() -> String {
+    #if SIDECHAT_SYNTHETIC
+    return ProcessInfo.processInfo.environment["SIDECHAT_TEST_USAGE_DIR"] ?? NSTemporaryDirectory() + "sidechat-test-\(getpid())"
+    #else
+    return sidechatSupportFolder(home: NSHomeDirectory())
+    #endif
+}
+
 func hostLockPath() -> String {
     #if SIDECHAT_SYNTHETIC
     return ProcessInfo.processInfo.environment["SIDECHAT_TEST_LOCK"] ?? NSTemporaryDirectory() + "sidechat-test-\(getpid())/host.lock"

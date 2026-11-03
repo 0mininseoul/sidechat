@@ -22,7 +22,7 @@
 
 **Request:** `{ "version": 1, "id": "sidechat-1", "command": "...", "params": { ... } }`
 - `id` matches `[A-Za-z0-9_-]{1,64}`.
-- `params` is required for `getChatPage` and room commands and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper` and `claimHost`.
+- `params` is required for `getChatPage`, room commands and `setUsage`, and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper` and `claimHost`.
 - Unknown keys, wrong types and out-of-range values return `REQUEST_INVALID`.
 - Unknown commands return `COMMAND_UNSUPPORTED`. So do known commands this build has not implemented yet.
 - No arbitrary script, selector, app ID or raw input is accepted.
@@ -38,6 +38,7 @@
 | `getLinkPreview` | `{url}` (http or https, at most 2048 characters) |
 | `sendMessage` | `{roomToken, text (1–10,000 code points), draftAtOpen (0–10,000), requestId}` |
 | `stagePhoto` | `{roomToken, format: jpeg \| png \| heic \| gif \| webp, base64}` |
+| `setUsage` | `{consent?: boolean, theme?: "glass" \| "terminal"}`; `{}` only reads |
 | `sendPhotos` | `{roomToken, stageIds (1–10, unique), requestId}` |
 | `closeRoom` | `{roomToken, draft (0–10,000)}` |
 | `openCaptureSettings` | none. Sent only when the user asks; the host asks macOS to list it under Screen Recording and opens that settings page. It never touches KakaoTalk. |
@@ -91,6 +92,9 @@ All IDs and tokens use the request ID pattern.
 | `stagePhoto` | `{stageId}` |
 | `sendPhotos` | `{status: "sent" \| "unconfirmed"}` |
 | `closeRoom` | `{closed: true}` |
+| `setUsage` | `{consent: boolean \| null, installId \| null}` |
+
+**Usage (spec 7.10):** `setUsage` needs no lock and touches only `~/Library/Application Support/Sidechat/usage.json`. The first `consent: true` makes a random install ID; `consent: false` drops the stored numbers and keeps the ID. While consent is true the host counts `claimHost` (panel), `openRoom` (room) and sent or unconfirmed `sendMessage` (1) and `sendPhotos` (photos), and keeps the reported theme for the day. After `claimHost` it posts each finished day once to the build's receiver as `{installId, date, appVersion, panelOpens, roomOpens, messagesSent, theme}` and removes a day only when the receiver answers `{"ok": true}`. Nothing from a conversation is stored or sent.
 
 Each message in `getRoomMessages` has these fields:
 - `kind`: `text`, `photo`, `video`, `emoticon`, `file`, `system`, `date` or `unknown`

@@ -17,8 +17,12 @@ manifest['key'] = identity['key']
 manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 version = json.loads((ROOT / 'package.json').read_text())['version']
 origins = [identity['origin']] + identity.get('extraOrigins', [])
+# The usage receiver (spec 7.10); without the file the host never sends.
+endpoint_file = ROOT / 'usage/endpoint.txt'
+endpoint = endpoint_file.read_text().strip() if endpoint_file.exists() else ''
 (ROOT / 'host/GeneratedOrigin.swift').write_text(
-    'let allowedExtensionOrigins = ' + json.dumps(origins) + '\nlet hostVersion = ' + json.dumps(version) + '\n')
+    'let allowedExtensionOrigins = ' + json.dumps(origins) + '\nlet hostVersion = ' + json.dumps(version)
+    + '\nlet usageEndpoint = ' + json.dumps(endpoint) + '\n')
 bundle = BUILD / 'SidechatHost.app'
 macos = bundle / 'Contents/MacOS'
 macos.mkdir(parents=True, exist_ok=True)

@@ -80,11 +80,11 @@ npm run preview
 
 Aside 1.0.1022.1·카카오톡 26.9.0에서 관찰한 화면 구조에 맞춘 개인용 시험판입니다. Windows, Aside AI 패널과의 동시 표시, 공개 배포는 완료 범위가 아닙니다. u1/u2 설치도 보류 상태입니다.
 
-일반 배포는 향후 서명·공증한 보조 앱 1회 설치와 필요한 프로필마다 스토어 확장 설치·동의를 받는 방향입니다. 현재 결과물은 스토어 공개·공증을 하지 않았으며, 설치 한 번으로 기존·미래 모든 Aside 프로필에 자동 활성화된다고 약속하지 않습니다.
+첫 베타(아는 사람 5명)는 서명·공증한 설치 앱 `Sidechat.app`을 DMG로 나눠 줍니다. `npm run package`가 `build/release/Sidechat-<버전>.dmg`를 만들고 앱과 DMG를 공증합니다(키체인 프로필 `SIDECHAT_NOTARY_PROFILE`, 기본 `ping-notary`). `--no-notarize`는 공증 없이 서명만 합니다. 설치 앱은 지원 범위 확인, 사용량 동의, Chrome 등록, 확장 폴더 풀기, 개발자 모드 확장 넣기 안내를 하고, 앱 메뉴의 `제거…`로 지웁니다. 스토어 공개는 하지 않았으며, 설치 한 번으로 모든 브라우저 프로필에 확장이 들어간다고 약속하지 않습니다.
 
 ## 소스
 
-`extension/`: UI·연결·메모리 상태와 브라우저 테스트. `host/Sources/`: Swift 호스트. `protocol/contract.md`: 통신 규격. `scripts/`: 빌드·등록·가상 화면. `tests/`, `host/tests/`: 검증.
+`extension/`: UI·연결·메모리 상태와 브라우저 테스트. `host/Sources/`: Swift 호스트. `installer/`: 설치 앱. `usage/`: 사용량 받는 Apps Script와 주소. `site/`: 공개 처리방침 페이지. `protocol/contract.md`: 통신 규격. `scripts/`: 빌드·등록·가상 화면·배포 꾸러미. `tests/`, `host/tests/`, `installer/tests/`: 검증.
 
 양사 약관과 상표·개인정보·의존성 라이선스는 별도의 검토 문서에 정리되어 있습니다. 독자 UI·공개 OS API 사용이 배포 허가를 뜻하지 않습니다. 프로젝트에는 Aside나 카카오의 소스·로고·설치 파일을 포함하지 않습니다.
 

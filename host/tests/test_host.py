@@ -35,7 +35,7 @@ class HostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         BUILD.mkdir(exist_ok=True)
-        (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigins = ' + json.dumps([ORIGIN, SECOND_ORIGIN]) + '\nlet hostVersion = "9.8.7"\n')
+        (BUILD / 'TestOrigin.swift').write_text('let allowedExtensionOrigins = ' + json.dumps([ORIGIN, SECOND_ORIGIN]) + '\nlet hostVersion = "9.8.7"\nlet usageEndpoint = ""\n')
         cls.binary = BUILD / 'test-host'
         sources = sorted((HOST / 'Sources').glob('*.swift'))
         command = ['swiftc', '-D', 'SIDECHAT_SYNTHETIC', '-module-cache-path', str(BUILD / 'module-cache'), '-o', str(cls.binary)]
@@ -58,7 +58,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics'],
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics', 'setUsage'],
             'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
 
     def test_diagnostics_carry_only_versions_states_and_counts(self):
@@ -133,6 +133,36 @@ class HostTests(unittest.TestCase):
             result = subprocess.run([str(self.binary), ORIGIN], input=frame(self.request(command='claimHost')), capture_output=True, timeout=8, env={**os.environ, 'SIDECHAT_TEST_LOCK': path})
             self.assertEqual(decode_frames(result.stdout)[0]['data'], {'claimed': True})
             self.assertTrue(os.path.exists(path))
+
+    def usage_run(self, folder, *requests):
+        raw = b''.join(frame(self.request(id=f'test-{index}', **r)) for index, r in enumerate(requests))
+        env = {**os.environ, 'SIDECHAT_TEST_USAGE_DIR': folder, 'SIDECHAT_TEST_LOCK': os.path.join(folder, 'host.lock')}
+        result = subprocess.run([str(self.binary), ORIGIN], input=raw, capture_output=True, timeout=8, env=env)
+        self.assertEqual(result.stderr, b'')
+        return decode_frames(result.stdout)
+
+    def test_usage_is_off_until_consent_and_counts_only_after_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            messages = self.usage_run(folder, {'command': 'setUsage', 'params': {}}, {'command': 'claimHost'})
+            self.assertEqual(messages[0]['data'], {'consent': None, 'installId': None})
+            self.assertFalse(os.path.exists(os.path.join(folder, 'usage.json')) and json.loads(pathlib.Path(folder, 'usage.json').read_text())['days'])
+            messages = self.usage_run(folder, {'command': 'setUsage', 'params': {'consent': True, 'theme': 'terminal'}}, {'command': 'claimHost'})
+            self.assertTrue(messages[0]['data']['consent'])
+            self.assertRegex(messages[0]['data']['installId'], r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+            state = json.loads(pathlib.Path(folder, 'usage.json').read_text())
+            [day] = state['days'].values()
+            self.assertEqual((day['panelOpens'], day['roomOpens'], day['messagesSent'], day['theme']), (1, 0, 0, 'terminal'))
+            self.assertEqual(set(state), {'consent', 'installId', 'days'})
+            messages = self.usage_run(folder, {'command': 'setUsage', 'params': {'consent': False}})
+            self.assertEqual(messages[0]['data']['consent'], False)
+            self.assertEqual(json.loads(pathlib.Path(folder, 'usage.json').read_text())['days'], {})
+
+    def test_usage_settings_are_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bad = [{'command': 'setUsage'}, {'command': 'setUsage', 'params': {'consent': 1}},
+                   {'command': 'setUsage', 'params': {'theme': 'dark'}}, {'command': 'setUsage', 'params': {'title': 'x'}}]
+            messages = self.usage_run(folder, *bad)
+            self.assertEqual([m['error']['code'] for m in messages], ['REQUEST_INVALID'] * 4)
 
     def test_every_listed_origin_is_allowed(self):
         messages, code = self.run_host(frame(self.request()), SECOND_ORIGIN)

@@ -49,7 +49,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 19);
+  assert.equal(COMMANDS.length, 20);
   assert.doesNotThrow(() => validateParams('getDiagnostics', undefined));
   const report = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: null, trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
   assert.deepEqual(ok('getDiagnostics', report).data, report);
@@ -124,4 +124,18 @@ test('a host or an extension below the other side\'s minimum is named', () => {
   assert.equal(versionProblem({ hostVersion: MIN_HOST_VERSION, minExtensionVersion: '0.1.0' }, '0.1.0'), null);
   assert.equal(versionProblem({ hostVersion: '0.0.0', minExtensionVersion: '0.0.0' }, '9.9.9'), 'HOST_UPDATE_NEEDED');
   assert.equal(versionProblem({ hostVersion: '9.9.9', minExtensionVersion: '2.0.0' }, '1.9.9'), 'EXTENSION_UPDATE_NEEDED');
+});
+
+test('usage settings carry only consent and a known theme, and the reply only consent and the install ID', () => {
+  assert.doesNotThrow(() => validateParams('setUsage', {}));
+  assert.doesNotThrow(() => validateParams('setUsage', { consent: true, theme: 'terminal' }));
+  for (const params of [undefined, { consent: 1 }, { theme: 'dark' }, { title: '합성' }, { consent: true, extra: 1 }]) {
+    assert.throws(() => validateParams('setUsage', params), { code: 'INVALID_REQUEST' });
+  }
+  const reply = { consent: true, installId: '0f8e2c1a-1b2c-4d3e-8f90-112233445566' };
+  assert.deepEqual(ok('setUsage', reply).data, reply);
+  assert.deepEqual(ok('setUsage', { consent: null, installId: null }).data, { consent: null, installId: null });
+  bad('setUsage', { ...reply, installId: 'not an id' });
+  bad('setUsage', { ...reply, days: {} });
+  bad('setUsage', { consent: 'yes', installId: null });
 });

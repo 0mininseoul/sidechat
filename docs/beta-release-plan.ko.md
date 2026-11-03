@@ -201,6 +201,57 @@ Mac에 입력이 없을 때만 한다. 맨 앞 앱이 카카오톡이면 하지 
 - 실기 시험에서 찾은 문제: 다른 데스크탑의 창은 지난 메시지가 0.6초 안에 늘지 않았다. 줄이 늘 때까지 최대 3초 기다리게 고쳤다.
 - 시험방E방은 안 읽은 수가 `확인 불가`였다. 앞선 시험의 "안 읽은 것이 없을 때만 연다"는 내 기준이었고, 사용자 허용 범위는 열기이므로 한 번 열고 닫았다. 안 읽은 메시지가 있었다면 읽음 처리됐다.
 
+## A2. 2번 단계: 설치 앱과 사용량 (2026-11-03 사용자 "남은 작업 완료해", 설치 화면 흐름 승인)
+
+설치 화면은 승인된 다섯 단계(확인 → 사용량 → 설치 → 확장 → 끝)와 `Sidechat › 제거…` 메뉴를 따른다. 사용량은 사양 7.10(2026-11-03 개정)을 따른다. 3번 단계(스토어, Sparkle)는 설계대로 첫 2명의 일주일 결과를 본 뒤 시작한다.
+
+### 작업 11: 보조 프로그램의 사용량 저장과 전송
+
+**파일:** `host/Sources/Usage.swift`(새 파일), `host/Sources/main.swift`, `host/Sources/Protocol.swift`, `host/tests/UsageTests.swift`, `host/tests/test_host.py`, `protocol/contract.md`
+
+- `UsageStore`: `~/Library/Application Support/Sidechat/usage.json`에 `consent`(참·거짓·없음), `installId`(UUID), 날짜별 숫자(`panelOpens`, `roomOpens`, `messagesSent`, `theme`)를 둔다. 읽고 쓰기는 `usage.lock`을 `flock`으로 잡고 임시 파일을 바꿔 끼운다. 대화 정보는 넣지 않는다.
+- 숫자는 동의가 참일 때만 센다. `claimHost` 성공 → 패널, `openRoom` 성공 → 방, `sendMessage`의 `sent`·`unconfirmed` → 1, `sendPhotos`의 `sent`·`unconfirmed` → 사진 수.
+- 새 명령 `setUsage {consent?, theme?}` → `{consent, installId}`. 빈 객체는 읽기만 한다. 동의를 처음 켜면 설치 ID를 만든다. 동의를 끄면 쌓인 숫자를 지운다. 잠금이 필요 없는 명령이다.
+- 전송: `claimHost` 성공 뒤, 동의가 참이면 오늘 전 날짜를 오래된 순으로 `usage/endpoint.txt`의 주소로 보낸다(최대 14일, 30일 넘은 날짜는 버림). `{"ok":true}`를 받은 날만 지운다. 시험 빌드는 네트워크를 쓰지 않는다.
+- 시험: 저장 형식, 동의 없을 때 세지 않음, 끄면 지움, 보낼 날짜 고르기, 보낸 날만 지움, 보내는 JSON의 키가 정확히 7.10의 항목뿐임, `setUsage` 매개변수 검사.
+
+### 작업 12: 패널의 사용량 켜고 끄기와 진단의 설치 ID
+
+**파일:** `extension/src/protocol.mjs`, `extension/src/sidepanel.mjs`, `extension/sidepanel.html`, `extension/src/diagnostics.mjs`, 시험
+
+- 연결 뒤 보조 프로그램이 `setUsage`를 알면 지금 테마를 보내고 동의 상태를 받는다. 테마를 바꾸면 다시 보낸다.
+- 아래 칩 줄에 `사용량 켬`/`사용량 끔` 칩을 둔다. 누르면 동의를 바꾼다. 연결되지 않았거나 옛 보조 프로그램이면 숨긴다.
+- `진단 복사`에 `설치 ID` 줄을 더한다.
+
+### 작업 13: 설치 앱 `Sidechat.app`
+
+**파일:** `installer/Sources/*.swift`(새 폴더), `installer/tests/*.swift`, `tests/test_installer_app.py`
+
+- 확인(설치 위치, macOS 26, Apple Silicon, 한국어, 오전/오후, Chrome, 카카오톡 26.9.x) → 사용량 동의 → Chrome 등록과 확장 폴더 풀기(`~/Library/Application Support/Sidechat/extension`) → 개발자 모드 확장 넣기 안내 → 끝. 메뉴의 `제거…`는 이 앱이 만든 등록과 `Sidechat` 폴더를 지우고, 확장과 권한 항목 지우는 법을 알린 뒤 앱을 휴지통으로 옮긴다.
+- 등록 판단은 설계 3단계 규칙을 따른다: 없으면 만들고, 같으면 넘어가고, Sidechat 등록이면 확인 뒤 바꾸고, 그 밖이면 건드리지 않고 멈춘다.
+- 판단 함수(지원 범위, 등록, 제거 대상)는 화면과 떼어 시험한다. 시험할 때는 `SIDECHAT_TEST_HOME`으로 홈 폴더를 바꾼다.
+
+### 작업 14: 서명·공증·DMG
+
+**파일:** `scripts/package.py`, `tests/test_package.py`
+
+- `Sidechat.app/Contents/Library/SidechatHost.app`에 보조 프로그램, `Contents/Resources/extension`에 확장을 넣는다. 안쪽부터 Developer ID·강화 런타임·타임스탬프로 서명한다.
+- 앱을 공증·스테이플한 뒤 DMG(앱과 `Applications` 바로가기)를 만들어 서명·공증·스테이플한다. 키체인 프로필은 `SIDECHAT_NOTARY_PROFILE`(기본 `ping-notary`).
+- 결과는 `build/release/Sidechat-<버전>.dmg`이고 커밋하지 않는다.
+
+### 작업 15: 확인과 문서
+
+- `npm run build`, `npm test`, `spctl`로 DMG와 앱 확인.
+- 설치 앱은 시험 홈 폴더로 화면 흐름을 끝까지 눌러 본다. 이 Mac의 실제 Chrome 등록은 바꾸지 않는다. 새 macOS 계정에서의 처음 설치 확인은 사용자 몫이다.
+- 사양 12c, 설계 진행 상황, 인수인계, 통신 규격을 맞춘다.
+
+### 2번 단계 결과 (2026-11-03)
+
+- **작업 11~14 끝남.** 보조 프로그램 `setUsage`·사용량 저장·전송(`host/Sources/Usage.swift`), 패널의 `사용량 켬/끔` 칩과 진단의 설치 ID, 설치 앱(`installer/`), `npm run package`(서명·공증·DMG). 버전은 확장과 보조 프로그램 모두 0.1.3이고, 서로의 최소 버전은 0.1.2 그대로다(옛 보조 프로그램이면 칩만 숨는다).
+- **확인:** 자동 검사 274개(확장 226, 설치 11, 보조 프로그램 36, 연동 1) 통과. DMG와 앱 모두 공증·스테이플했고 `spctl`이 `Notarized Developer ID`로 받아들였다. 설치 앱은 DMG에서 바로 열면 `설치 위치`에서 멈추고, 시험 홈 폴더(`SIDECHAT_TEST_HOME`)로는 다섯 단계, 기존 Sidechat 등록 바꾸기·그대로 두기, `제거…`, `끝내기`·`닫기`까지 눌러 확인했다. 실제 Chrome·Aside 등록은 바뀌지 않았다.
+- **계획과 달라진 결정:** 앱 아이콘은 원본이 128px뿐이라 기본 아이콘을 쓴다. 시스템 메뉴가 한국어로 나오도록 `CFBundleDevelopmentRegion: ko`를 넣었다. 시트가 열린 채로는 종료가 막혀 시트를 먼저 닫고 끝낸다. 창 상태 복원을 끄고 실행할 때 늘 창을 띄운다. 테마를 알리지 않은 날은 기본 테마(`glass`)로 보낸다. 동의가 꺼진 동안에는 숫자를 세지 않는다.
+- **남은 것:** 새 macOS 계정에서 DMG로 처음 설치(Gatekeeper, 권한 화면, 카카오톡 꺼짐 안내)는 사용자 몫이다. 실제 2명 설치, 일주일 뒤 사용량 판단, 3번 단계(스토어·Sparkle)는 그 다음이다. 실제 사용량 전송은 동의한 설치에서 다음 날 처음 일어난다.
+
 ## B. 승인이나 계정이 필요한 단계 (구현하지 않음)
 
 | 단계 | 할 일 | 필요한 것 |

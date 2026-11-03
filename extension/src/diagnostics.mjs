@@ -3,7 +3,7 @@ const UNKNOWN = '확인 불가';
 const known = value => value ?? UNKNOWN;
 const onOff = value => (value === undefined ? UNKNOWN : value ? '켜짐' : '꺼짐');
 
-export function diagnosticText({ extensionVersion, theme, connection, rowCount, error, host }) {
+export function diagnosticText({ extensionVersion, theme, connection, rowCount, error, host, installId }) {
   return [
     'Sidechat 진단',
     `확장: ${known(extensionVersion)}`,
@@ -17,6 +17,7 @@ export function diagnosticText({ extensionVersion, theme, connection, rowCount, 
     `화면 기록: ${onOff(host?.captureAllowed)}`,
     `보이는 창: ${known(host?.publicWindows)}`,
     `전체 창: ${known(host?.serverWindows)}`,
+    `설치 ID: ${installId ?? '없음'}`,
     `오류: ${error ?? '없음'}`,
   ].join('\n');
 }

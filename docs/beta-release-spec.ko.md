@@ -188,7 +188,8 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 - **평소 Chrome 등록(2026-11-03, 사용자 허용):** 평소 Chrome(프로필 하나, tnsb5373 계정)의 `NativeMessagingHosts/com.sidechat.host.json`을 main의 설치 스크립트로 만들었다. 내용은 Aside 등록과 같다. 확장은 사용자가 `chrome://extensions`에서 직접 넣었고 `⌘K`로 패널이 열리는 것까지 확인했다(사용자 확인).
 - **개인정보 처리방침 공개(2026-11-03):** [처리방침](privacy-policy.ko.md)을 완성하고 Vercel 프로젝트 `sidechat`(개인 계정)에 올렸다. 문의처는 contact@ascentum.co.kr(사용자 지정). 가비아는 .app 도메인에 레코드 추가를 막아서(SSL 필수 안내), youngmin.app의 이름 서버를 Vercel(`ns1.vercel-dns.com`, `ns2.vercel-dns.com`)로 바꿨다(값은 Aside CLI로 채우고, 안전잠금 해제 동의·소유자 인증·적용은 사용자). `youngmin.app`은 Vercel 계정에만 있고 sidechat 프로젝트에는 `sidechat.youngmin.app`만 붙어 있다. 같은 날 https://sidechat.youngmin.app/privacy 가 HTTPS로 열렸다.
 - **사용량 받는 곳(2026-11-03):** 사용자가 스프레드시트를 만들었다. 받는 코드(`usage/apps-script.gs`, `@OnlyCurrentDoc`)를 시트의 Apps Script 프로젝트 `Sidechat 사용량`에 넣고 웹 앱(실행: 소유자, 접근: 모든 사용자)으로 배포했다. 권한 허용은 사용자가 했다. 주소는 `usage/endpoint.txt`에 있다. 형식이 틀린 요청은 `BAD_FIELDS`·`BAD_JSON`으로 거절됐고, 설치 ID가 전부 0인 시험 줄 하나가 `usage` 시트에 쌓였다(모르는 항목은 버림). 시트 공유는 사용자가 "제한됨"으로 바꿨다. 보내는 쪽(보조 프로그램)은 2번 단계에서 설치 앱의 동의와 함께 만든다.
-- **2~3번과 5번 단계:** 승인이나 계정이 필요하다. 목록은 [구현 계획](beta-release-plan.ko.md)의 B절에 있다.
+- **2번 단계 만들기(2026-11-03, 사용자 "남은 작업 완료해", 설치 화면 흐름 승인):** 설치 앱 `Sidechat.app`(확인 → 사용량 → 설치 → 확장 → 끝, 메뉴의 `제거…`), 보조 프로그램의 사용량 저장·전송, 패널의 `사용량` 칩, 공증된 DMG(`npm run package`)를 만들었다. 시험 홈 폴더로 화면을 끝까지 확인했다. 새 macOS 계정에서의 처음 설치와 첫 2명 설치는 남았다([구현 계획](beta-release-plan.ko.md) 2번 단계 결과).
+- **3번과 5번 단계:** 첫 2명의 일주일 사용량을 본 뒤 시작한다. 스토어 등록비 결제와 Sparkle 내려받기는 그때 승인받는다.
 
 ## 성공 기준
 

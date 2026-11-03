@@ -21,6 +21,16 @@ let chatList = ChatListWalker()
 let rooms = RoomSession(chatList: chatList)
 let listReader = DeadlineReader<ChatSnapshot>()
 let hostLock = HostLock(path: hostLockPath())
+let usage = UsageStore(folder: usageFolder())
+var usageSendStarted = false
+// Finished days go once per host, after it holds KakaoTalk, so two panels never send the same day twice.
+func sendUsageOnce() {
+    guard !usageSendStarted, let endpoint = URL(string: usageEndpoint), endpoint.scheme == "https" else { return }
+    usageSendStarted = true
+    linkQueue.async(group: backgroundWork) {
+        sendPendingUsage(usage, today: usageDate(), appVersion: hostVersion) { postUsage($0, to: endpoint) }
+    }
+}
 // Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read,
 // and puts the chat list back at its top.
 func finish(_ code: Int32) -> Never {
@@ -47,6 +57,13 @@ while true {
             switch request.command {
             case "claimHost":
                 guard transport.writeResponse(successResponse(id: request.id, data: ["claimed": true])) else { finish(74) }
+                usage.count(today: usageDate()) { $0.panelOpens += 1 }
+                sendUsageOnce()
+            case "setUsage":
+                let state = usage.settings(consent: request.params["consent"] as? Bool, theme: request.params["theme"] as? String,
+                                           today: usageDate(), newId: { UUID().uuidString.lowercased() })
+                let data: [String: Any] = ["consent": state.consent.map { $0 as Any } ?? NSNull(), "installId": state.installId ?? NSNull()]
+                guard transport.writeResponse(successResponse(id: request.id, data: data)) else { finish(74) }
             case "hello":
                 let readOnly = writeCommands.isDisjoint(with: implementedCommands)
                 let data: [String: Any] = ["readOnly": readOnly, "capabilities": implementedCommands, "hostVersion": hostVersion, "minExtensionVersion": minimumExtensionVersion]
@@ -113,6 +130,13 @@ while true {
                     default: data = try rooms.close(token: p["roomToken"] as! String, draft: p["draft"] as! String)
                     }
                     response = successResponse(id: request.id, data: data)
+                    let sent = ["sent", "unconfirmed"].contains(data["status"] as? String ?? "")
+                    switch request.command {
+                    case "openRoom": usage.count(today: usageDate()) { $0.roomOpens += 1 }
+                    case "sendMessage" where sent: usage.count(today: usageDate()) { $0.messagesSent += 1 }
+                    case "sendPhotos" where sent: usage.count(today: usageDate()) { $0.messagesSent += (p["stageIds"] as? [Any])?.count ?? 0 }
+                    default: break
+                    }
                 } catch let error as HostError { response = errorResponse(error, id: request.id) }
                 guard transport.writeResponse(response) else { finish(74) }
             default: transport.writeResponse(errorResponse(.command, id: request.id))
