@@ -138,7 +138,7 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 |---|---|
 | Chrome 웹 스토어 | 일회성 등록비(약 5달러로 알고 있음, 공식 문서에 금액 없음) |
 | 앱 서명·공증 | 새 비용 없음. Apple Developer Program에 가입돼 있다(사용자 확인, 2026-11-02). Developer ID 인증서는 2027-02-01까지 유효하다. 공증은 기존 App Store Connect API 키의 키체인 프로필 `ping-notary`를 쓴다(2026-11-03 확인) |
-| DMG와 업데이트 파일 | Vercel 무료 정적 호스팅(`sidechat.youngmin.app`, 2026-11-03 사용자 결정). 주소를 아는 사람은 받을 수 있지만, 확장은 스토어 지정 사용자만 설치한다 |
+| DMG와 업데이트 파일 | Vercel 무료 정적 호스팅(`sidechat.youngmin.app`의 링크 없는 베타 페이지, 2026-11-03 사용자 결정). 주소를 아는 사람은 받을 수 있다. 2번 단계에서는 확장이 DMG 안에 있어 개발자 모드로 넣고, 3번 단계부터 스토어 지정 사용자로 바꾼다 |
 | 사용량 | 무료 Google Apps Script와 스프레드시트 |
 | 개인정보 처리방침 | Vercel 무료 페이지(`sidechat.youngmin.app/privacy`) |
 | 서버 | 없음 |
@@ -189,6 +189,7 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 - **개인정보 처리방침 공개(2026-11-03):** [처리방침](privacy-policy.ko.md)을 완성하고 Vercel 프로젝트 `sidechat`(개인 계정)에 올렸다. 문의처는 contact@ascentum.co.kr(사용자 지정). 가비아는 .app 도메인에 레코드 추가를 막아서(SSL 필수 안내), youngmin.app의 이름 서버를 Vercel(`ns1.vercel-dns.com`, `ns2.vercel-dns.com`)로 바꿨다(값은 Aside CLI로 채우고, 안전잠금 해제 동의·소유자 인증·적용은 사용자). `youngmin.app`은 Vercel 계정에만 있고 sidechat 프로젝트에는 `sidechat.youngmin.app`만 붙어 있다. 같은 날 https://sidechat.youngmin.app/privacy 가 HTTPS로 열렸다.
 - **사용량 받는 곳(2026-11-03):** 사용자가 스프레드시트를 만들었다. 받는 코드(`usage/apps-script.gs`, `@OnlyCurrentDoc`)를 시트의 Apps Script 프로젝트 `Sidechat 사용량`에 넣고 웹 앱(실행: 소유자, 접근: 모든 사용자)으로 배포했다. 권한 허용은 사용자가 했다. 주소는 `usage/endpoint.txt`에 있다. 형식이 틀린 요청은 `BAD_FIELDS`·`BAD_JSON`으로 거절됐고, 설치 ID가 전부 0인 시험 줄 하나가 `usage` 시트에 쌓였다(모르는 항목은 버림). 시트 공유는 사용자가 "제한됨"으로 바꿨다. 보내는 쪽(보조 프로그램)은 2번 단계에서 설치 앱의 동의와 함께 만든다.
 - **2번 단계 만들기(2026-11-03, 사용자 "남은 작업 완료해", 설치 화면 흐름 승인):** 설치 앱 `Sidechat.app`(확인 → 사용량 → 설치 → 확장 → 끝, 메뉴의 `제거…`), 보조 프로그램의 사용량 저장·전송, 패널의 `사용량` 칩, 공증된 DMG(`npm run package`)를 만들었다. 시험 홈 폴더로 화면을 끝까지 확인했다. 새 macOS 계정에서의 처음 설치와 첫 2명 설치는 남았다([구현 계획](beta-release-plan.ko.md) 2번 단계 결과).
+- **베타 내려받기(2026-11-03, 사용자 결정):** 첫 2명도 파일을 직접 받지 않고 `sidechat.youngmin.app`의 내려받기 페이지에서 DMG를 받는다. 첫 화면에서 링크하지 않고 검색에서 빼며, 주소는 초대한 사람에게만 준다. 웹에서 받은 DMG로 Gatekeeper와 처음 설치(빈 홈, 새 Chrome 프로필, 권한 없는 첫 연결 안내)를 확인했다([구현 계획](beta-release-plan.ko.md)).
 - **3번과 5번 단계:** 첫 2명의 일주일 사용량을 본 뒤 시작한다. 스토어 등록비 결제와 Sparkle 내려받기는 그때 승인받는다.
 
 ## 성공 기준

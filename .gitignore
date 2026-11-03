@@ -14,3 +14,6 @@ progress.md
 
 # Vercel project link for the public site.
 site/.vercel/
+
+# Rendered beta download page and its DMG (scripts/publish_beta.py); the DMG is a build output.
+site/beta/

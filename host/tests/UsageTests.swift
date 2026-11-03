@@ -9,6 +9,7 @@ enum UsageTests {
 
         store.count(today: "2026-11-03") { $0.panelOpens += 1 }
         ParserTests.check(store.read().days.isEmpty, "nothing is counted before consent")
+        ParserTests.check(!FileManager.default.fileExists(atPath: folder + "/usage.json"), "nothing is written before consent")
 
         var ids = 0
         let next = { () -> String in ids += 1; return "00000000-0000-4000-8000-00000000000\(ids)" }

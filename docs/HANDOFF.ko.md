@@ -15,6 +15,7 @@
 - **공증본, 다른 데스크탑:** 시험용 Chrome을 전체 화면으로 두어 카카오톡 공개 창이 0개인 상태에서 공증본이 목록·방 열기·읽기·지난 메시지를 했다.
 
 - **2번 단계 만들기(같은 날):** `installer/`(SwiftUI 설치 앱), `host/Sources/Usage.swift`, `extension/src/usage.mjs`, `scripts/package.py`. `npm run package`가 `build/release/Sidechat-<버전>.dmg`를 공증까지 만든다(약 6분, 키체인 프로필 `ping-notary`). 설치 앱 시험은 `SIDECHAT_TEST_HOME=<폴더>`로 하고, 실행은 `open -n --env SIDECHAT_TEST_HOME=… build/release/Sidechat.app`로 한다. 실행 파일을 직접 띄우면 창이 안 생길 수 있다(LaunchServices로 열어야 첫 창이 뜬다). 시험 결과는 구현 계획의 "2번 단계 결과".
+- **베타 내려받기 페이지:** `npm run package` 뒤 `npm run publish-beta`. 주소는 `https://sidechat.youngmin.app/` 뒤에 `site/beta-path.txt`의 경로(끝 `/` 없음)다. 사이트가 끝 `/`를 없애므로 페이지 안의 파일 링크는 절대 경로로 둔다. 처음 설치 확인(웹에서 받은 DMG, 빈 홈, 새 Chrome 프로필)은 구현 계획의 "처음 설치 확인"에 있다.
 
 ## 2026-11-02 베타 준비 (main 병합, Aside에 올림)
 

@@ -42,7 +42,10 @@ final class UsageStore {
         if lock >= 0 { flock(lock, LOCK_EX) }
         defer { if lock >= 0 { flock(lock, LOCK_UN); close(lock) } }
         var state = read()
+        let before = state
         change(&state)
+        // Nothing changed means nothing to write, so a host without consent never leaves a file behind.
+        guard state != before else { return state }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         if let data = try? encoder.encode(state), (try? data.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil {

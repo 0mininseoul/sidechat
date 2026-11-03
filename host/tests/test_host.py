@@ -145,7 +145,7 @@ class HostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             messages = self.usage_run(folder, {'command': 'setUsage', 'params': {}}, {'command': 'claimHost'})
             self.assertEqual(messages[0]['data'], {'consent': None, 'installId': None})
-            self.assertFalse(os.path.exists(os.path.join(folder, 'usage.json')) and json.loads(pathlib.Path(folder, 'usage.json').read_text())['days'])
+            self.assertFalse(os.path.exists(os.path.join(folder, 'usage.json')))
             messages = self.usage_run(folder, {'command': 'setUsage', 'params': {'consent': True, 'theme': 'terminal'}}, {'command': 'claimHost'})
             self.assertTrue(messages[0]['data']['consent'])
             self.assertRegex(messages[0]['data']['installId'], r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')

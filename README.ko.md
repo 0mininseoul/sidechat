@@ -80,7 +80,7 @@ npm run preview
 
 Aside 1.0.1022.1·카카오톡 26.9.0에서 관찰한 화면 구조에 맞춘 개인용 시험판입니다. Windows, Aside AI 패널과의 동시 표시, 공개 배포는 완료 범위가 아닙니다. u1/u2 설치도 보류 상태입니다.
 
-첫 베타(아는 사람 5명)는 서명·공증한 설치 앱 `Sidechat.app`을 DMG로 나눠 줍니다. `npm run package`가 `build/release/Sidechat-<버전>.dmg`를 만들고 앱과 DMG를 공증합니다(키체인 프로필 `SIDECHAT_NOTARY_PROFILE`, 기본 `ping-notary`). `--no-notarize`는 공증 없이 서명만 합니다. 설치 앱은 지원 범위 확인, 사용량 동의, Chrome 등록, 확장 폴더 풀기, 개발자 모드 확장 넣기 안내를 하고, 앱 메뉴의 `제거…`로 지웁니다. 스토어 공개는 하지 않았으며, 설치 한 번으로 모든 브라우저 프로필에 확장이 들어간다고 약속하지 않습니다.
+첫 베타(아는 사람 5명)는 서명·공증한 설치 앱 `Sidechat.app`을 DMG로 나눠 줍니다. `npm run package`가 `build/release/Sidechat-<버전>.dmg`를 만들고 앱과 DMG를 공증합니다(키체인 프로필 `SIDECHAT_NOTARY_PROFILE`, 기본 `ping-notary`). `--no-notarize`는 공증 없이 서명만 합니다. `npm run publish-beta`는 공증된 DMG를 `sidechat.youngmin.app`의 베타 내려받기 페이지(주소는 `site/beta-path.txt`, 첫 화면에서 링크하지 않고 검색에서 뺌)에 올립니다. 설치 앱은 지원 범위 확인, 사용량 동의, Chrome 등록, 확장 폴더 풀기, 개발자 모드 확장 넣기 안내를 하고, 앱 메뉴의 `제거…`로 지웁니다. 스토어 공개는 하지 않았으며, 설치 한 번으로 모든 브라우저 프로필에 확장이 들어간다고 약속하지 않습니다.
 
 ## 소스
 

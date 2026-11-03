@@ -12,6 +12,7 @@
     "test:interop": "node --test tests/native-interop.test.mjs",
     "test": "npm run test:frontend && npm run test:installer && npm run test:host && npm run test:interop",
     "preview": "python3 scripts/preview.py",
-    "package": "python3 scripts/package.py"
+    "package": "python3 scripts/package.py",
+    "publish-beta": "python3 scripts/publish_beta.py"
   }
 }
