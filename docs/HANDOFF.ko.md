@@ -4,6 +4,16 @@
 
 **먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 시험판이고, 방 진입·메시지 읽기·전송이 구현돼 있다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
 
+## 2026-11-03 베타 2~3번 단계 준비
+
+- **사양 7.10 개정(사용자 위임):** 사용량, 업데이트 확인, 보조 프로그램이 디스크에 두는 것을 넣었다. 스프레드시트는 초기 수요 검증에만 쓰고 정식 배포 때는 Supabase 같은 DB로 옮긴다(사용자 결정).
+- **공증:** 키체인 프로필 `ping-notary`(Ping 저장소가 쓰던 App Store Connect API 키)로 된다. 호스트 사본을 `codesign --options runtime --timestamp`와 Developer ID로 서명하고 `ditto` zip을 `notarytool submit --wait`로 보내 `Accepted`, `stapler staple` 뒤 `spctl`이 `Notarized Developer ID`로 받았다. 빌드 스크립트에는 아직 넣지 않았다(2번 단계 설치 앱과 함께).
+- **평소 Chrome:** 프로필은 `Default` 하나(사용자 계정)다. `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.sidechat.host.json`을 사용자 허용으로 만들었다(Aside 등록과 같은 내용). 확장은 사용자가 `chrome://extensions`의 개발자 모드로 main의 `extension/`을 넣었고 `⌘K`까지 확인했다. 다른 6개 등록 파일은 건드리지 않았다. Aside와 평소 Chrome 패널이 같은 보조 프로그램을 두고 경쟁하므로, Aside 시험 전에는 보조 프로그램 수가 0인지 본다.
+- **공개 페이지:** 원본 `site/`(정적 HTML, 외부 의존 없음). Vercel 개인 계정 프로젝트 `sidechat`, 배포는 `site/`에서 `vercel deploy --prod`. `sidechat.youngmin.app`은 프로젝트에 붙였다. 가비아는 .app 도메인의 레코드 추가를 막으므로(SSL 필수 안내), 가비아에서 이름 서버를 `ns1.vercel-dns.com`, `ns2.vercel-dns.com`로 바꾼다. `youngmin.app`은 Vercel 계정에만 있고 프로젝트에는 붙이지 않았다(연결된 폴더에서 `vercel domains add`를 하면 프로젝트에 붙으니 주의, 떼는 데는 `vercel api /v9/projects/sidechat/domains/<도메인> -X DELETE`).
+- **사용량 받는 곳:** `usage/apps-script.gs`를 시트의 Apps Script 프로젝트 `Sidechat 사용량`에 넣어 웹 앱(실행: 소유자, 접근: 모든 사용자)으로 배포했다(2026-11-03, 권한 허용은 사용자). 주소는 `usage/endpoint.txt`. 코드를 고치면 같은 배포의 새 버전으로 올려야 주소가 유지된다(배포 관리 → 수정). 시험 줄(설치 ID 전부 0) 하나가 시트에 있다. 보내는 쪽은 아직 없다.
+- **시험방A 방:** 사용자가 실제 전송을 허용했다(글 "Sidechat 전송 테스트예요" 한 건, 사진 없음, Aside 패널). 2026-11-03 두 번째 시도에서 보냈다(사양 12c). 스크립트는 입력이 30초 없을 때만 시작한다.
+- **공증본, 다른 데스크탑:** 시험용 Chrome을 전체 화면으로 두어 카카오톡 공개 창이 0개인 상태에서 공증본이 목록·방 열기·읽기·지난 메시지를 했다.
+
 ## 2026-11-02 베타 준비 (main 병합, Aside에 올림)
 
 사용자 승인으로 main에 합쳤고, 이 Mac의 Aside는 확장 0.1.2와 새 호스트로 돈다. 앞으로 호스트와 확장은 함께 올린다. `openRoom`이 바뀌어 한쪽만 올리면 연결이 안 된다. 설계는 [beta-release-spec.ko.md](beta-release-spec.ko.md)(2026-11-02 승인), 계획과 승인 대기 목록은 [beta-release-plan.ko.md](beta-release-plan.ko.md)에 있다.

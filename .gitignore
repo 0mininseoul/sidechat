@@ -11,3 +11,6 @@ node_modules/
 
 # Local working ledger; maintained handoff is docs/HANDOFF.ko.md.
 progress.md
+
+# Vercel project link for the public site.
+site/.vercel/
