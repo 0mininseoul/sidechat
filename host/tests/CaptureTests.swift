@@ -13,6 +13,13 @@ enum CaptureTests {
         ParserTests.check(matchingWindow([WindowCandidate(pid: 7, frame: room, onScreen: false)], pid: 7, frame: room) == 0, "a single match is used even when it is off screen")
         ParserTests.check(matchingWindow([WindowCandidate(pid: 7, frame: room, onScreen: true), WindowCandidate(pid: 7, frame: room, onScreen: true)], pid: 7, frame: room) == nil, "two visible windows at one frame are refused")
         ParserTests.check(matchingWindow([], pid: 7, frame: room) == nil, "no window means no match")
+        // The room's own window number settles what frames cannot: two windows of KakaoTalk at one frame.
+        let twins = [WindowCandidate(pid: 7, frame: room, onScreen: true, number: 41), WindowCandidate(pid: 7, frame: room, onScreen: true, number: 42)]
+        ParserTests.check(matchingWindow(twins, pid: 7, frame: room, number: 42) == 1, "the window with the room's number is taken")
+        let hidden = [WindowCandidate(pid: 7, frame: room, onScreen: false, number: 41), WindowCandidate(pid: 7, frame: room, onScreen: false, number: 42)]
+        ParserTests.check(matchingWindow(hidden, pid: 7, frame: room, number: 41) == 0, "a room on another desktop is found by its number")
+        ParserTests.check(matchingWindow(twins, pid: 9, frame: room, number: 42) == nil, "a number from another app is not taken")
+        ParserTests.check(matchingWindow(reopened, pid: 7, frame: room, number: 99) == 2, "an unknown number falls back to the frame")
         // 200x200 px capture of a 100x100 pt window (scale 2), photo drawn 1 pt inside its AX frame.
         let ctx = ImageCropTests.context(200, 200)
         ctx.setFillColor(CGColor(red: 0xB2 / 255.0, green: 0xC7 / 255.0, blue: 0xD9 / 255.0, alpha: 1))

@@ -52,17 +52,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .view-room { transform: translateX(100%); opacity: 0; }
 .panel.is-room .view-list { transform: translateX(-14%); opacity: 0; }
 .panel.is-room .view-room { transform: none; opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .view { transition: none; } .pulse { animation: none !important; } .spinner { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .view { transition: none; } .spinner { animation-duration: 2.4s; } }
 
 .p-header { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 10px 0 18px; }
 .p-header.room { padding-left: 8px; }
-.p-title { flex: 1; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.p-header.list { padding-left: 12px; }
+/* Which of KakaoTalk's two lists the panel shows. */
+.tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--hover); }
+.tab { height: 26px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+.tab:hover:not(:disabled) { color: var(--text); }
+.tab[aria-pressed="true"] { background: var(--composer); color: var(--text); box-shadow: 0 0 0 1px var(--composer-edge), 0 1px 2px rgba(0,0,0,.06); }
+.tab:disabled { opacity: .55; }
 .icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--text-2); }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .icon-btn svg { width: 16px; height: 16px; }
-.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
-.pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s ease-out infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
 .banner { display: flex; align-items: center; gap: 10px; margin: 4px 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); font-size: 12.5px; line-height: 1.5; }
 .banner > span { flex: 1; min-width: 0; }
 .banner-action { flex-shrink: 0; border: 0; border-radius: 8px; padding: 4px 10px; background: color-mix(in srgb, var(--danger) 16%, transparent); color: inherit; font-size: 12px; font-weight: 600; }
@@ -134,18 +137,26 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; }
 .item .meta { align-items: flex-start; }
 .count { font-size: 11px; font-weight: 700; color: var(--unread); font-variant-numeric: tabular-nums; }
-.text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.bubble { background: var(--bubble); border-radius: 18px; padding: 8px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 0 0 1px var(--composer-edge); min-width: 0; }
+.text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; min-width: 0; }
+.bubble { background: var(--bubble); border-radius: 18px; padding: 8px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; box-shadow: 0 0 0 1px var(--composer-edge); min-width: 0; }
 .bubble.pending { opacity: .55; }
 .text a, .bubble a { color: var(--accent); text-decoration: none; }
 .text a:hover, .bubble a:hover { text-decoration: underline; }
-.photo { display: block; max-width: 240px; border: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--skeleton); }
+/* An address has no spaces, so it may break anywhere; otherwise it would push a bubble over its time. */
+.text a, .bubble a, .term-text a { overflow-wrap: anywhere; }
+/* The time of someone else's text sits at the end of its last line, as in KakaoTalk. */
+.meta-inline { display: inline-flex; align-items: baseline; gap: 4px; margin-left: 6px; white-space: nowrap; vertical-align: baseline; }
+.meta-inline .t { font-size: 11.5px; color: var(--text-3); }
+.cut { display: block; width: fit-content; margin-top: 6px; border: 0; border-radius: 10px; padding: 3px 10px; background: var(--hover); color: var(--text); font-size: 12px; font-weight: 500; }
+.mine .cut { margin-left: auto; }
+.cut:hover { background: var(--active); }
+.photo { display: block; max-width: min(240px, 100%); border: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--skeleton); }
 .photo img { display: block; width: 100%; height: auto; }
-.photo.placeholder { width: 240px; aspect-ratio: 4 / 3; display: grid; place-items: center; color: var(--text-3); font-size: 12px; }
+.photo.placeholder { width: min(240px, 100%); aspect-ratio: 4 / 3; display: grid; place-items: center; align-content: center; gap: 8px; padding: 12px; color: var(--text-3); font-size: 12px; text-align: center; line-height: 1.5; }
 .photo.placeholder.denied { aspect-ratio: auto; min-height: 120px; padding: 16px; gap: 10px; align-content: center; text-align: center; line-height: 1.5; color: var(--text-2); }
 .photo.placeholder.denied .chip { justify-self: center; background: var(--hover); color: var(--text); }
 .photo-label { font-size: 11.5px; color: var(--text-3); }
-.bundle { position: relative; display: block; border: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--skeleton); }
+.bundle { position: relative; display: block; max-width: 100%; border: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--skeleton); }
 .bundle-cell { position: absolute; display: block; object-fit: cover; background: var(--skeleton); }
 .day-line { align-self: stretch; height: 1px; margin: 6px 0; background: var(--hover); }
 .card { display: block; width: min(260px, 100%); margin-top: 6px; border: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: 0 0 0 1px var(--card-edge); text-align: left; color: inherit; }
@@ -185,14 +196,14 @@ button.chip:hover { background: var(--hover); color: var(--text); }
   font-family: ui-monospace, SFMono-Regular, Menlo, "Apple SD Gothic Neo", monospace;
 }
 [data-theme="terminal"] .backdrop-image, [data-theme="terminal"] .brand, [data-theme="terminal"] .section-label .caption { display: none; }
-[data-theme="terminal"] .composer, [data-theme="terminal"] .ring-btn, [data-theme="terminal"] .send, [data-theme="terminal"] .banner, [data-theme="terminal"] .row { border-radius: 4px; }
+[data-theme="terminal"] .composer, [data-theme="terminal"] .ring-btn, [data-theme="terminal"] .send, [data-theme="terminal"] .banner, [data-theme="terminal"] .row, [data-theme="terminal"] .tabs, [data-theme="terminal"] .tab { border-radius: 4px; }
 [data-theme="terminal"] .row { padding: 6px 10px; gap: 1px; }
 [data-theme="terminal"] .name { font-size: 13px; }
 [data-theme="terminal"] .row.unread .name { color: var(--accent); }
 [data-theme="terminal"] .preview { font-size: 12.5px; }
 [data-theme="terminal"] .badge { min-width: 0; height: auto; padding: 0; background: none; color: var(--accent); font-size: 12px; }
 [data-theme="terminal"] .thread { gap: 2px; padding: 10px 14px 20px; font-size: 13px; }
-.term-line { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.term-line { line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; min-width: 0; }
 .term-text { display: inline; }
 .term-text a { color: var(--accent); text-decoration: none; }
 .term-text a:hover { text-decoration: underline; }

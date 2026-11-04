@@ -32,11 +32,12 @@ func sendUsageOnce() {
     }
 }
 // Every exit closes the room windows Sidechat is holding, so KakaoTalk stops marking messages read,
-// and puts the chat list back at its top.
+// and puts the chat list back at its top and on the user's own tab.
 func finish(_ code: Int32) -> Never {
     if hostLock.held {
         rooms.closeAll()
         chatList.putBack()
+        _ = try? chatList.selectTab(nil)
     }
     exit(code)
 }
@@ -100,6 +101,13 @@ while true {
                 case .success(let snapshot): response = boundedListResponse(id: request.id, snapshot: snapshot)
                 case .failure(let error): response = errorResponse(error, id: request.id)
                 }
+                guard transport.writeResponse(response) else { finish(74) }
+            case "setChatTab":
+                let response: [String: Any]
+                do {
+                    let shown = try chatList.selectTab((request.params["tab"] as? String).flatMap(ChatTab.init(rawValue:)))
+                    response = successResponse(id: request.id, data: ["tab": shown?.rawValue ?? NSNull()])
+                } catch let error as HostError { response = errorResponse(error, id: request.id) }
                 guard transport.writeResponse(response) else { finish(74) }
             case "getLinkPreview":
                 let id = request.id

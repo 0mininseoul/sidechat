@@ -1,7 +1,8 @@
 /** @OnlyCurrentDoc */
 // Sidechat beta usage receiver. Paste into the spreadsheet's Extensions > Apps Script and deploy as a web app
 // (execute as me, anyone can access). The host posts one row per install per day. Numbers only: no room names,
-// people, previews, message text or times. Kept only for the beta's demand check (spec 7.10).
+// people, previews, message text or times. Kept only for the beta's demand check (spec 7.10). Dates and
+// received_at are Korean time (KST).
 const SHEET_NAME = 'usage';
 const HEADERS = ['received_at', 'install_id', 'date', 'app_version', 'panel_opens', 'room_opens', 'messages_sent', 'theme'];
 const THEMES = ['glass', 'terminal'];
@@ -18,7 +19,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    usageSheet().appendRow([new Date()].concat(row));
+    usageSheet().appendRow([receivedAt()].concat(row));
   } finally {
     lock.releaseLock();
   }
@@ -37,6 +38,11 @@ function usageRow(b) {
   if (!counts.every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) return null;
   if (THEMES.indexOf(b.theme) < 0) return null;
   return [id, date, version].concat(counts, [b.theme]);
+}
+
+// Written as KST text, so the sheet reads the same whatever its own time zone setting is.
+function receivedAt() {
+  return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss');
 }
 
 function usageSheet() {

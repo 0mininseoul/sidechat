@@ -3,6 +3,7 @@
 // conversation data, so they stay in the browser's session storage, which is held in memory and never written to disk
 // (spec 7.10).
 const LIVE_KEY = 'sidechat.live';
+const TAB_KEY = 'sidechat.tab';
 const ROOM_KEY = 'room';
 const DRAFT_KEY = 'draft';
 
@@ -12,6 +13,15 @@ export function readLive(storage) {
 
 export function saveLive(storage, live) {
   try { storage.setItem(LIVE_KEY, live ? '1' : '0'); } catch { /* The panel only starts as it did before. */ }
+}
+
+// Which of KakaoTalk's two lists the panel shows is a setting, like the theme.
+export function readTab(storage) {
+  try { return storage.getItem(TAB_KEY) === 'openChats' ? 'openChats' : 'chats'; } catch { return 'chats'; }
+}
+
+export function saveTab(storage, tab) {
+  try { storage.setItem(TAB_KEY, tab); } catch { /* The panel only opens on the chats list next time. */ }
 }
 
 export async function readLastRoom(session) {

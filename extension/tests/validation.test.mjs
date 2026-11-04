@@ -69,3 +69,16 @@ test('discards native error text and returns only a safe error code', () => {
   const response = validateResponse({ version: 1, id: 'request-1', ok: false, error: { code: 'ACCESSIBILITY_DENIED', message: 'Private runtime detail' } }, request);
   assert.deepEqual(response, { ok: false, code: 'ACCESSIBILITY_DENIED' });
 });
+
+test('a list read may say which of KakaoTalk\'s two lists it shows', () => {
+  const pageRequest = { id: 'request-1', command: 'getVisibleChats' };
+  for (const tab of ['chats', 'openChats', null]) {
+    const response = makeList();
+    response.data.tab = tab;
+    assert.equal(validateResponse(response, pageRequest).data.tab, tab);
+  }
+  assert.equal(Object.hasOwn(validateResponse(makeList(), pageRequest).data, 'tab'), false);
+  const odd = makeList();
+  odd.data.tab = 'friends';
+  assert.throws(() => validateResponse(odd, pageRequest), { code: 'INVALID_RESPONSE' });
+});

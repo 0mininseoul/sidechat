@@ -22,7 +22,7 @@
 
 **Request:** `{ "version": 1, "id": "sidechat-1", "command": "...", "params": { ... } }`
 - `id` matches `[A-Za-z0-9_-]{1,64}`.
-- `params` is required for `getChatPage`, room commands and `setUsage`, and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper` and `claimHost`.
+- `params` is required for `getChatPage`, room commands, `setUsage` and `setChatTab`, and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper` and `claimHost`.
 - Unknown keys, wrong types and out-of-range values return `REQUEST_INVALID`.
 - Unknown commands return `COMMAND_UNSUPPORTED`. So do known commands this build has not implemented yet.
 - No arbitrary script, selector, app ID or raw input is accepted.
@@ -39,6 +39,7 @@
 | `sendMessage` | `{roomToken, text (1–10,000 code points), draftAtOpen (0–10,000), requestId}` |
 | `stagePhoto` | `{roomToken, format: jpeg \| png \| heic \| gif \| webp, base64}` |
 | `setUsage` | `{consent?: boolean, theme?: "glass" \| "terminal"}`; `{}` only reads |
+| `setChatTab` | `{tab: "chats" \| "openChats" \| null}`; `null` lets go of KakaoTalk's list |
 | `sendPhotos` | `{roomToken, stageIds (1–10, unique), requestId}` |
 | `closeRoom` | `{roomToken, draft (0–10,000)}` |
 | `openCaptureSettings` | none. Sent only when the user asks; the host asks macOS to list it under Screen Recording and opens that settings page. It never touches KakaoTalk. |
@@ -56,7 +57,7 @@ All IDs and tokens use the request ID pattern.
 **hello:** `{ "readOnly": boolean, "capabilities": [...], "hostVersion": string, "minExtensionVersion": string }`.
 - The host lists only the commands it implements.
 - The three base commands are always present.
-- `readOnly` is true exactly when no write command (`getChatPage`, `openRoom`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`, `closeRoom`) is listed.
+- `readOnly` is true exactly when no write command (`getChatPage`, `openRoom`, `showInKakao`, `sendMessage`, `stagePhoto`, `sendPhotos`, `closeRoom`, `setChatTab`) is listed.
 
 **List data:** `{ "source": "mock" | "kakao-visible", "chats": [...], "observedAt": "ISO8601", "partial": true, "firstRow": 0, "rowCount": 1976 }`.
 - `firstRow` is the place of the first row read in KakaoTalk's whole list and `rowCount` is the size of that list. Above 0 in a live read, someone has scrolled KakaoTalk's list.
@@ -64,6 +65,9 @@ All IDs and tokens use the request ID pattern.
 - Mock IDs are `mock-1`, `mock-2` and `mock-3`.
 - Visible IDs end with the row's place in the list and are valid for the session only. The extension renumbers them as rooms move; the host treats the number as where to start looking.
 - A missing unread count is `null`; it is never assumed to be read.
+- After the extension has sent `setChatTab` with a list, `getVisibleChats` and `getChatPage` data also carry `tab`: `"chats"`, `"openChats"`, or `null` when the host cannot tell. Without `setChatTab` the key is absent.
+
+**Chat tabs (spec 7.15):** KakaoTalk's list window shows `채팅` or `오픈채팅`, chosen with two buttons above the list. `setChatTab` sets the list the panel wants and returns `{tab}`, the list showing afterwards (`null` when the host cannot tell). The two buttons look the same whichever list shows, so the host learns it by pressing: it presses the wanted list's button and watches for 0.8 s; a change in the list (rows, place in the window, number of scroll areas) means the other list was showing, no change means this one already was. It remembers each list's place in the window (the chats list sits lower, under a folder bar) and tells the lists apart by it afterwards. It presses only when exactly one button of each name is there, never while KakaoTalk is frontmost, and puts the list back at its top first. Before every `getVisibleChats`, `getChatPage` and `openRoom` it switches again if the user changed the list and has left KakaoTalk. `{tab: null}`, the end of the connection and the host's exit put the user's own list back, but only if the list is still the one the host chose and KakaoTalk is not frontmost. A press that brings KakaoTalk forward is `FOCUS_GUARD`.
 
 **Chat pages:** `getChatPage` scrolls KakaoTalk's list with its scroll bar and reads rows `offset` to `offset + limit`. Its data is list data plus `nextRow`, the row the next page starts from.
 - A row that cannot be parsed is skipped and `nextRow` moves past it. An oversized page is shortened and `nextRow` points at the first room left out.
@@ -94,12 +98,12 @@ All IDs and tokens use the request ID pattern.
 | `closeRoom` | `{closed: true}` |
 | `setUsage` | `{consent: boolean \| null, installId \| null}` |
 
-**Usage (spec 7.10):** `setUsage` needs no lock and touches only `~/Library/Application Support/Sidechat/usage.json`. The first `consent: true` makes a random install ID; `consent: false` drops the stored numbers and keeps the ID. While consent is true the host counts `claimHost` (panel), `openRoom` (room) and sent or unconfirmed `sendMessage` (1) and `sendPhotos` (photos), and keeps the reported theme for the day. After `claimHost` it posts each finished day once to the build's receiver as `{installId, date, appVersion, panelOpens, roomOpens, messagesSent, theme}` and removes a day only when the receiver answers `{"ok": true}`. Nothing from a conversation is stored or sent.
+**Usage (spec 7.10):** `setUsage` needs no lock and touches only `~/Library/Application Support/Sidechat/usage.json`. The first `consent: true` makes a random install ID; `consent: false` drops the stored numbers and keeps the ID. While consent is true the host counts `claimHost` (panel), `openRoom` (room) and sent or unconfirmed `sendMessage` (1) and `sendPhotos` (photos), and keeps the reported theme for the day. After `claimHost` it posts each finished day once to the build's receiver as `{installId, date, appVersion, panelOpens, roomOpens, messagesSent, theme}` and removes a day only when the receiver answers `{"ok": true}`. Days run from midnight to midnight in Korea (Asia/Seoul) whatever the Mac's time zone; the receiver stores its own time of receipt as KST text. Nothing from a conversation is stored or sent.
 
 Each message in `getRoomMessages` has these fields:
 - `kind`: `text`, `photo`, `video`, `emoticon`, `file`, `system`, `date` or `unknown`
 - `mine`, `sender`, `time`, `text`
-- `unreadCount`, `imageId`, `itemId`, `width`, `height`
+- `unreadCount`, `imageId`, `itemId`, `width`, `height`. A `text` whose text ends with `…` or `...` (KakaoTalk shortens long texts that way) carries an `itemId` for `showInKakao`.
 - `urls`: at most 20
 - `images`: at most 20 entries of `{imageId, x, y, width, height}`. A photo bundle lists every image with its offset inside the bundle box; `width` and `height` are the box size.
 
@@ -109,11 +113,11 @@ A `date` message has no text; its `itemId` can be passed to `getRoomDate`.
 
 An `emoticon` message carries the text sent with the emoticon in `text`, or `null` if it was sent alone. The emoticon picture is never sent; `itemId` lets the extension ask KakaoTalk to show it.
 
-**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_LIST_PENDING`, `ROOM_MISMATCH`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_IN_USE`, `KAKAO_INPUT_FOCUSED`, `KAKAO_FULL_SCREEN`, `REQUEST_TOO_LARGE`. `KAKAO_FULL_SCREEN` (also for list reads) means KakaoTalk's list window could not be found on any Space while the front window is full screen. `WALLPAPER_UNAVAILABLE` means the desktop picture could not be read; the panel keeps what it has. `KAKAO_IN_USE` means a capture would have to scroll a window while KakaoTalk is in front; the panel tries again later.
+**Room error codes:** `ROOM_CHANGED`, `ROOM_AMBIGUOUS`, `ROOM_LIST_PENDING`, `ROOM_MISMATCH`, `ROOM_UNAVAILABLE`, `ROOM_TOKEN_INVALID`, `CAPTURE_DENIED`, `CAPTURE_FAILED`, `CAPTURE_NO_WINDOW`, `CAPTURE_TIMEOUT`, `CAPTURE_OFF_SCREEN`, `CAPTURE_MINIMIZED`, `IMAGE_UNAVAILABLE`, `LINK_BLOCKED`, `LINK_SKIPPED`, `LINK_FAILED`, `PHOTO_INVALID`, `PHOTO_TOO_LARGE`, `SEND_BUSY`, `FOCUS_GUARD`, `KAKAO_IN_USE`, `KAKAO_INPUT_FOCUSED`, `KAKAO_FULL_SCREEN`, `REQUEST_TOO_LARGE`. `KAKAO_FULL_SCREEN` (also for list reads) means KakaoTalk's list window could not be found on any Space while the front window is full screen. `WALLPAPER_UNAVAILABLE` means the desktop picture could not be read; the panel keeps what it has. `KAKAO_IN_USE` means a capture would have to scroll a window while KakaoTalk is in front; the panel tries again later. Captures name where they failed: `CAPTURE_NO_WINDOW` (the room window is not among the windows ScreenCaptureKit lists; the host looks for it by its window number first, then by owner and frame), `CAPTURE_TIMEOUT` (no picture within 3 s), `CAPTURE_OFF_SCREEN` (the element is not wholly inside the room's view after scrolling), `CAPTURE_MINIMIZED`; anything else is `CAPTURE_FAILED`.
 
 **One host at a time:** the first command that touches KakaoTalk takes `~/Library/Application Support/Sidechat/host.lock`. A host that cannot take it answers those commands with `HOST_BUSY` and leaves KakaoTalk alone when it exits; `hello`, `getMockChats`, `getLinkPreview`, `openCaptureSettings` and `getWallpaper` work without it. `claimHost` takes the lock and does nothing else, returning `{ "claimed": true }`. After `hello` the extension asks for it once a second, up to eight times, because the host of a just-closed panel can take a few seconds to finish; after that it ends the connection and shows `HOST_BUSY`. The lock ends with the process and the file holds nothing.
 
-**Rate limit:** at most 600 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds and puts the chat list back at its top.
+**Rate limit:** at most 600 requests in any 60 seconds per host process. Going over returns `REQUEST_LIMIT` and the host exits. Every exit closes the room windows the host holds, puts the chat list back at its top and gives KakaoTalk its own list tab back.
 
 **Origin and host name:** the host checks the launching extension's origin against a build-time list and refuses other origins before processing anything. An origin is never taken from a request field. The host name is `com.sidechat.host`.
 

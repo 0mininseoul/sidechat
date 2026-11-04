@@ -363,16 +363,63 @@ test('images and link previews load once and fall back on failure', async () => 
   assert.equal(room.state.previews['https://a.example/x?token=1'].status, 'fallback');
 });
 
-test('a failed image is retried only when asked', async () => {
-  const { adapter, room } = setup();
+test('a photo that failed for a passing reason is tried once more on its own, then only when asked', async () => {
+  const { adapter, room, timers } = setup();
   await room.open(chatA);
-  adapter.next.getImage = [() => Promise.reject(new BridgeError('CAPTURE_FAILED')), () => Promise.resolve({ mime: 'image/jpeg', base64: 'QUJD', width: 2, height: 2 })];
+  const fail = () => Promise.reject(new BridgeError('CAPTURE_FAILED'));
+  adapter.next.getImage = [fail, fail, () => Promise.resolve({ mime: 'image/jpeg', base64: 'QUJD', width: 2, height: 2 })];
   await room.ensureImage('img-2');
   assert.equal(room.state.images['img-2'].status, 'error');
+  timers.fire();
+  await settle();
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 2, 'the second try runs by itself');
+  timers.fire();
   await room.ensureImage('img-2');
-  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 2, 'no third try unless asked');
   await room.ensureImage('img-2', true);
   assert.equal(room.state.images['img-2'].status, 'ready');
+});
+
+test('a photo is not tried again on its own when the reason says it cannot help', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('IMAGE_UNAVAILABLE'))];
+  await room.ensureImage('img-3');
+  timers.fire();
+  await room.ensureImage('img-3');
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+});
+
+test('a photo scrolled out of view before its turn is not captured until it shows again', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const first = deferred();
+  adapter.next.getImage = [() => first.promise, () => Promise.resolve(picture)];
+  let inView = true;
+  void room.ensureImage('a');
+  const waiting = room.ensureImage('b', false, () => inView);
+  await settle();
+  inView = false;
+  first.resolve(picture);
+  await waiting;
+  assert.equal(names(adapter).filter(n => n === 'getImage').length, 1);
+  assert.equal(room.state.images.b, undefined, 'it can be asked for again');
+  inView = true;
+  await room.ensureImage('b', false, () => inView);
+  assert.equal(room.state.images.b.status, 'ready');
+});
+
+test('photo results are kept as counts and codes across rooms', async () => {
+  let clock = 0;
+  const adapter = fakeAdapter();
+  const timers = fakeTimers();
+  const room = new RoomModel({ adapter, setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: () => clock });
+  await room.open(chatA);
+  adapter.next.getImage = [() => { clock += 5400; return Promise.resolve(picture); }, () => Promise.reject(new BridgeError('CAPTURE_NO_WINDOW'))];
+  await room.ensureImage('a');
+  await room.ensureImage('b');
+  await room.close();
+  assert.deepEqual(room.photoStats, { ok: 1, failures: { CAPTURE_NO_WINDOW: 1 }, slowestMs: 5400 });
 });
 
 test('date labels load once per divider and fall back to a plain line on failure', async () => {
@@ -476,4 +523,13 @@ test('a read still under way when the room stops cannot open sending again', asy
   await settle();
   assert.equal(room.state.canSend, false);
   assert.equal(room.state.error, 'ROOM_MISMATCH');
+});
+
+test('pressing try again captures the photo even if the view has not reported it', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getImage = [() => Promise.reject(new BridgeError('IMAGE_UNAVAILABLE')), () => Promise.resolve(picture)];
+  await room.ensureImage('a');
+  await room.ensureImage('a', true, () => false);
+  assert.equal(room.state.images.a.status, 'ready');
 });

@@ -101,6 +101,10 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                                urls: text.map { urls(in: $0, links: links) } ?? [], rowIndex: rowIndex)
         }
         let body: String? = text.isEmpty ? nil : text
+        // KakaoTalk shows only the start of a long text and ends it with an ellipsis; such a text points at its text
+        // area, so the panel can show the whole of it in KakaoTalk.
+        let cut = body.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.map { $0.hasSuffix("…") || $0.hasSuffix("...") } ?? false
+        let textItem = cut ? cells.indices.first { cells[$0].role == "AXTextArea" }.map { [$0] } ?? [] : []
         if !contentImages.isEmpty {
             let first = cells[contentImages[0]].frame
             if !share, contentImages.count == 1, isSquare(first) || abs(first.width - first.height) <= max(first.width, first.height) * 0.15, (60...220).contains(first.width) {
@@ -110,7 +114,7 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                 if let body { messages.append(base("text", body, [])) }
             }
         } else if let body {
-            messages.append(base("text", body, []))
+            messages.append(base("text", body, textItem))
         } else {
             messages.append(base("unknown", nil, []))
         }

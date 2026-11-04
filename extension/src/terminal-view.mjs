@@ -1,9 +1,9 @@
 import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
-import { SENDING_TEXT, linkedText, photo } from './view-room.mjs';
+import { SENDING_TEXT, linkedText, looksCut, photo, whenSeen } from './view-room.mjs';
 
 // The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
-// is pressed. Date dividers are still read, since they show only a date.
+// is pressed. Date dividers are still read once in view, since they show only a date.
 const NO_TIME = '--:--';
 
 export function clock(time) {
@@ -64,7 +64,15 @@ function lineFor(line, room, handlers, opened) {
     else {
       const row = element('div', 'term-line');
       row.append(document.createTextNode(prefix(line)));
-      if (part.type === 'text') row.append(linkedText('term-text', part.text, handlers.onOpenLink));
+      if (part.type === 'text') {
+        row.append(linkedText('term-text', part.text, handlers.onOpenLink));
+        if (looksCut(line.message)) {
+          const show = element('button', 'term-tag', ' [전체 보기]');
+          show.type = 'button';
+          show.addEventListener('click', () => handlers.onShow(line.message.itemId));
+          row.append(show);
+        }
+      }
       else if (part.type === 'emoticon') {
         const show = element('button', 'term-tag', '[이모티콘]');
         show.type = 'button';
@@ -91,9 +99,10 @@ export function renderTerminal(container, room, handlers, opened) {
     if (index === room.firstUnreadIndex) out.push(element('div', 'term-rule', '여기서부터 안 읽은 메시지'));
     if (message.kind === 'date') {
       const entry = message.itemId ? room.dates?.[message.itemId] : null;
-      if (message.itemId && !entry) handlers.onDate?.(message.itemId);
-      const text = message.text ?? (entry?.status === 'ready' ? entry.text : '');
-      if (text) out.push(element('div', 'term-rule', text));
+      // Until its label is read, a date shows as a bare rule, which is also what asks for the label once in view.
+      const rule = element('div', 'term-rule', message.text ?? (entry?.status === 'ready' ? entry.text : ''));
+      if (message.itemId && !entry && handlers.onDate) whenSeen(handlers, rule, [`date:${message.itemId}`], () => handlers.onDate(message.itemId));
+      out.push(rule);
       return;
     }
     if (message.kind === 'system') { out.push(element('div', 'term-dim', message.text ?? '')); return; }

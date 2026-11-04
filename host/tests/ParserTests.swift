@@ -219,6 +219,7 @@ import Darwin
         try LinkPreviewTests.run()
         try RoomTests.run()
         try ChatListTests.run()
+        try ChatTabTests.run()
         try RoomJSONTests.run()
         try ListToleranceTests.run()
         try CaptureTests.run()

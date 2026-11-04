@@ -33,6 +33,13 @@ enum RoomTests {
         ParserTests.check(messages[1].sender == "합성 친구" && messages[1].time == "오후 3:12", "continuation inherits the sender and keeps its time")
         ParserTests.check(messages[2].mine && messages[2].sender == nil && messages[2].unreadCount == 1, "my message with unread count")
         ParserTests.check(messages[2].urls == ["https://a.example/x"], "link URLs collected")
+        ParserTests.check(messages.allSatisfy { $0.imageNodes.isEmpty }, "a whole text carries no item")
+
+        // KakaoTalk shows the start of a long text and ends it with an ellipsis; that text gets an item to show it from.
+        let cut = parseRoom([other(name: "합성 친구", text: "긴 공지의 앞부분…", time: "오후 3:14"), mine("내 긴 글의 앞부분...", time: "오후 3:15")], window: window)
+        ParserTests.check(cut.count == 2 && cut.allSatisfy { $0.kind == "text" }, "a cut text is still a text")
+        ParserTests.check(cut[0].imageNodes == [4] && cut[1].imageNodes == [2], "a cut text points at its text area")
+        ParserTests.check(messageJSON(cut[0], imageIds: [], itemId: "item-1")["imageId"] is NSNull, "a cut text has no photo")
 
         let photo = RoomRow(cells: [n("AXStaticText", 150, 400, 49, 16, value: "오후 3:20"), n("AXButton", 110, 380, 32, 32, description: true), n("AXImage", 168, 300, 171, 302)])
         let bundle = RoomRow(cells: [n("AXStaticText", 60, 600, 49, 16, value: "오후 3:21"), n("AXButton", 14, 560, 36, 36, description: true),

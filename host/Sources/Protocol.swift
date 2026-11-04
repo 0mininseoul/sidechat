@@ -17,11 +17,13 @@ let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate"
 let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics"]
 // Commands that take params and touch only Sidechat's own files.
 let usageCommands = ["setUsage"]
+// Picks which of KakaoTalk's two chat lists shows (spec 7.15).
+let tabCommands = ["setChatTab"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
-let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos"]
-let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
+let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "setChatTab"]
+let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom", "setChatTab"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage", "setChatTab"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
 let minimumExtensionVersion = "0.1.2"
@@ -64,6 +66,11 @@ struct HostError: Error {
     static let roomToken = HostError(code: "ROOM_TOKEN_INVALID", message: "Unknown room token.")
     static let captureDenied = HostError(code: "CAPTURE_DENIED", message: "Screen recording permission has not been granted.")
     static let captureFailed = HostError(code: "CAPTURE_FAILED", message: "The room window could not be captured.")
+    // Finer capture failures, so a diagnostic report can tell them apart.
+    static let captureNoWindow = HostError(code: "CAPTURE_NO_WINDOW", message: "The room window was not among the windows that can be captured.")
+    static let captureTimeout = HostError(code: "CAPTURE_TIMEOUT", message: "The window capture did not finish in time.")
+    static let captureOffScreen = HostError(code: "CAPTURE_OFF_SCREEN", message: "The element is not wholly inside the room window's view.")
+    static let captureMinimized = HostError(code: "CAPTURE_MINIMIZED", message: "The room window is minimized.")
     static let imageUnavailable = HostError(code: "IMAGE_UNAVAILABLE", message: "The image is not available in this room.")
     static let linkBlocked = HostError(code: "LINK_BLOCKED", message: "The link address is not allowed.")
     static let linkSkipped = HostError(code: "LINK_SKIPPED", message: "The link looks single-use and was not fetched.")
@@ -154,6 +161,8 @@ func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
         return Set(ids.compactMap { $0 as? String }).count == ids.count
     case "setUsage":
         return usageSettingsValid(params)
+    case "setChatTab":
+        return keys(["tab"]) && (params["tab"] is NSNull || ChatTab(rawValue: params["tab"] as? String ?? "") != nil)
     case "closeRoom":
         return keys(["roomToken", "draft"]) && isIdentifier(params["roomToken"]) && isText(params["draft"], max: 10_000)
     default:
@@ -187,11 +196,11 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands + usageCommands).contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands + usageCommands + tabCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
     let params = fields["params"] as? [String: Any]
-    guard (listCommands + roomCommands + usageCommands).contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
+    guard (listCommands + roomCommands + usageCommands + tabCommands).contains(command) ? params != nil : fields["params"] == nil else { throw RequestFailure(error: .request, id: id) }
     guard command == "stagePhoto" || bytes.count <= maximumSmallRequestBytes else { throw RequestFailure(error: .requestLarge, id: id) }
     guard params.map({ paramsValid(command, $0) }) ?? true else { throw RequestFailure(error: .request, id: id) }
     return Request(id: id, command: command, params: params ?? [:])

@@ -10,9 +10,8 @@ import { renderThread, renderTray } from './view-room.mjs';
 import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
 import { reportUsage, usageLabel, usageTitle } from './usage.mjs';
-import { prepareSidePanelOpener } from './panel-opener.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
-import { forgetLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from './resume.mjs';
+import { forgetLastRoom, readLive, readTab, resume, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
 import { titleRows } from './chat-index.mjs';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +24,7 @@ const bridge = new NativeBridge({
   consumeLastError: () => chromeApi?.runtime?.lastError?.message,
 });
 const manifest = chromeApi?.runtime?.getManifest?.();
-const model = new SidechatModel({ bridge, extensionVersion: manifest?.version, sampleChats: samples?.[0].offlineMockChats });
+const model = new SidechatModel({ bridge, extensionVersion: manifest?.version, sampleChats: samples?.[0].offlineMockChats, tab: readTab(localStorage) });
 const kakao = createKakaoAdapter(bridge);
 const mock = samples?.[1].createMockAdapter();
 const activeAdapter = () => (model.state.source === 'mock' ? mock : kakao);
@@ -58,6 +57,7 @@ function showError(banner, code, { actions = false } = {}) {
 
 const LIST_STEP = 60;
 const count = number => number.toLocaleString('ko-KR');
+const TAB_NAMES = { chats: '채팅', openChats: '오픈채팅' };
 
 let query = '';
 let listLimit = LIST_STEP;
@@ -88,6 +88,8 @@ function showRoom(on) {
 
 // `ready` is the connection still being made when the panel comes back to a room.
 function openChat(chat, ready) {
+  stuckToBottom = true;
+  lastScrollTop = 0;
   showRoom(true);
   if (!ready && !canOpenRooms()) {
     unavailableChat = chat;
@@ -137,7 +139,12 @@ function renderListView(state) {
   $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
   $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
-  $('live').hidden = !(visible && connected);
+  for (const button of document.querySelectorAll('.tab')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tab === state.tab));
+    button.disabled = !model.canSwitchTabs;
+    button.title = model.canSwitchTabs || !connected ? '' : '보조 프로그램을 업데이트하면 오픈채팅도 볼 수 있어요';
+  }
+  $('list-name').textContent = TAB_NAMES[state.tab];
   $('refresh').disabled = state.loading || (visible && !connected);
   showError($('list-error'), state.error, { actions: true });
   $('list-caption').textContent = !visible ? '직접 만든 예시' : syncing ? `${count(state.chats.length)}개 읽는 중` : state.synced ? '전체 목록' : '카카오톡 목록';
@@ -146,9 +153,30 @@ function renderListView(state) {
   $('empty-list').hidden = found > 0;
   $('empty-list').textContent = state.chats.length && query ? (syncing ? '아직 목록을 읽는 중이에요. 찾으면 바로 보여 줘요.' : '찾는 채팅방이 없어요.')
     : state.loading ? '목록을 가져오고 있어요.'
-    : !visible ? '샘플 대화를 다시 보려면 새로고침을 눌러 주세요.'
+    : !visible ? (state.tab === 'openChats' ? '오픈채팅 샘플이 없어요.' : '샘플 대화를 다시 보려면 새로고침을 눌러 주세요.')
     : connected ? '목록을 가져오고 있어요.' : '연결하면 카카오톡 채팅 목록을\n실시간으로 보여줘요.';
 }
+
+// Photos and date labels come from captures of KakaoTalk one at a time, so only those in view (and a screen around
+// them) are asked for, and one that scrolls away before its turn waits.
+const inView = new Set();
+const loaders = new WeakMap();
+const seen = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    const loader = loaders.get(entry.target);
+    if (!loader) continue;
+    for (const key of loader.keys) { if (entry.isIntersecting) inView.add(key); else inView.delete(key); }
+    if (entry.isIntersecting) loader.load();
+  }
+}, { root: $('thread-body'), rootMargin: '300px 0px' });
+const wanted = key => () => inView.has(key);
+
+// The thread stays on its newest message until the reader scrolls up, even as photos and cards arrive and grow.
+// Growth below the view fires scroll events too, so only a move up lets go of the bottom.
+let stuckToBottom = true;
+let lastScrollTop = 0;
+const toBottom = () => { const body = $('thread-body'); body.scrollTop = body.scrollHeight; };
+new ResizeObserver(() => { if (stuckToBottom && $('panel').classList.contains('is-room')) toBottom(); }).observe($('thread'));
 
 function renderRoom(state) {
   const body = $('thread-body');
@@ -175,23 +203,25 @@ function renderRoom(state) {
   showError($('room-error'), state.error);
   $('older').hidden = !state.loadingOlder;
   const fromBottom = body.scrollHeight - body.scrollTop - body.clientHeight;
-  const atBottom = fromBottom < 24;
+  const atBottom = stuckToBottom || fromBottom < 24;
   const firstKey = state.messages[0] ? JSON.stringify([state.messages[0].time, state.messages[0].text]) : null;
   const prepended = lastFirstKey !== null && firstKey !== lastFirstKey;
   const previousTop = body.scrollTop;
   const previousCount = thread.childElementCount;
   const handlers = {
-    onImage: (id, retry) => void room.ensureImage(id, retry),
+    onImage: (id, retry) => void room.ensureImage(id, retry, wanted(`image:${id}`)),
     onPreview: url => void room.ensurePreview(url),
-    onDate: itemId => void room.ensureDate(itemId),
+    onDate: itemId => void room.ensureDate(itemId, wanted(`date:${itemId}`)),
+    whenSeen: (node, keys, load) => { loaders.set(node, { keys, load }); seen.observe(node); },
     onShow: itemId => void room.showInKakao(itemId),
     onCaptureSettings: () => void room.openCaptureSettings(),
     onOpenLink: openLink,
     onChange: () => renderRoom(room.state),
   };
+  seen.disconnect();
   if (theme === 'terminal') renderTerminal(thread, state, handlers, openedPhotos);
   else renderThread(thread, state, handlers);
-  if (atBottom) body.scrollTop = body.scrollHeight;
+  if (atBottom) toBottom();
   else if (prepended) body.scrollTop = body.scrollHeight - body.clientHeight - fromBottom;
   else body.scrollTop = previousTop;
   $('new-messages').hidden = atBottom || thread.childElementCount <= previousCount;
@@ -232,12 +262,21 @@ $('refresh').addEventListener('click', () => { void model.refresh(); });
 $('diagnose').addEventListener('click', async () => {
   const { connection, rowCount, error } = model.state;
   const host = connection === 'connected' ? await bridge.request('getDiagnostics').catch(() => null) : null;
-  const text = diagnosticText({ extensionVersion: manifest?.version, theme, connection, rowCount, error, host, installId: usage?.installId });
+  const text = diagnosticText({ extensionVersion: manifest?.version, theme, tab: model.state.tab, connection, rowCount, error, host, installId: usage?.installId, photos: room.photoStats });
   const copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
   $('diagnose-label').textContent = copied ? '복사했어요' : '복사하지 못했어요';
   setTimeout(() => { $('diagnose-label').textContent = '진단 복사'; }, 1500);
 });
 $('usage').addEventListener('click', () => { void syncUsage({ consent: usage?.consent !== true }); });
+for (const button of document.querySelectorAll('.tab')) {
+  button.addEventListener('click', () => {
+    if (button.dataset.tab === model.state.tab) return;
+    saveTab(localStorage, button.dataset.tab);
+    listLimit = LIST_STEP;
+    $('list-body').scrollTop = 0;
+    void model.setTab(button.dataset.tab);
+  });
+}
 $('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
 $('list-body').addEventListener('scroll', () => {
   const body = $('list-body');
@@ -259,6 +298,8 @@ $('back').addEventListener('click', () => {
   showRoom(false);
   unavailableChat = null;
   lastFirstKey = null;
+  stuckToBottom = true;
+  inView.clear();
   openedPhotos.clear();
   void forgetLastRoom(session);
   void room.close();
@@ -275,10 +316,15 @@ $('attach').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', event => { room.attach([...event.target.files]); event.target.value = ''; });
 $('thread-body').addEventListener('scroll', () => {
   const body = $('thread-body');
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 24;
+  if (atBottom) stuckToBottom = true;
+  else if (body.scrollTop < lastScrollTop - 1) stuckToBottom = false;
+  lastScrollTop = body.scrollTop;
+  if (atBottom) $('new-messages').hidden = true;
+  // After the line above: loading older messages draws the room at once, and it must not pull the reader back down.
   if (body.scrollTop < 40) void room.loadOlder();
-  if (body.scrollHeight - body.scrollTop - body.clientHeight < 24) $('new-messages').hidden = true;
 });
-$('new-messages').addEventListener('click', () => { $('thread-body').scrollTop = $('thread-body').scrollHeight; });
+$('new-messages').addEventListener('click', () => { stuckToBottom = true; toBottom(); });
 
 let dragDepth = 0;
 const hasFiles = event => [...(event.dataTransfer?.types ?? [])].includes('Files');
@@ -293,11 +339,6 @@ $('view-room').addEventListener('drop', event => {
   if (room.state.canSend) room.attach([...event.dataTransfer.files]);
 });
 
-void prepareSidePanelOpener(chromeApi).then(open => {
-  if (!open) return;
-  $('open-sidepanel').hidden = false;
-  $('open-sidepanel').addEventListener('click', () => void open());
-});
 let picture = readSavedPicture(localStorage);
 function placePicture() {
   if (!picture) return;

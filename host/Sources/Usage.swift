@@ -85,7 +85,15 @@ func usageSettingsValid(_ params: [String: Any]) -> Bool {
     return true
 }
 
-func usageDate(_ date: Date = Date(), calendar: Calendar = .current) -> String {
+// A usage day runs from midnight to midnight in Korea wherever the Mac is set, so every install counts the same day
+// and the sheet reads in KST (spec 7.10).
+let usageCalendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+    return calendar
+}()
+
+func usageDate(_ date: Date = Date(), calendar: Calendar = usageCalendar) -> String {
     let parts = calendar.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
 }

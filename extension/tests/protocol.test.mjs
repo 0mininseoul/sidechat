@@ -49,7 +49,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 20);
+  assert.equal(COMMANDS.length, 21);
   assert.doesNotThrow(() => validateParams('getDiagnostics', undefined));
   const report = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: null, trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
   assert.deepEqual(ok('getDiagnostics', report).data, report);
@@ -138,4 +138,15 @@ test('usage settings carry only consent and a known theme, and the reply only co
   bad('setUsage', { ...reply, installId: 'not an id' });
   bad('setUsage', { ...reply, days: {} });
   bad('setUsage', { consent: 'yes', installId: null });
+});
+
+test('a tab switch names one of the two lists or none, and the reply says which list shows', () => {
+  for (const tab of ['chats', 'openChats', null]) assert.doesNotThrow(() => validateParams('setChatTab', { tab }));
+  for (const params of [undefined, {}, { tab: 'friends' }, { tab: 'chats', extra: 1 }]) {
+    assert.throws(() => validateParams('setChatTab', params), { code: 'INVALID_REQUEST' });
+  }
+  assert.deepEqual(ok('setChatTab', { tab: 'openChats' }).data, { tab: 'openChats' });
+  assert.deepEqual(ok('setChatTab', { tab: null }).data, { tab: null });
+  bad('setChatTab', { tab: 'friends' });
+  bad('setChatTab', { tab: 'chats', rows: 3 });
 });

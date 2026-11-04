@@ -3,11 +3,13 @@ export const HOST_NAME = 'com.sidechat.host';
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
 const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
-const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom']);
+const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom', 'setChatTab']);
 const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics'];
 // Touches only Sidechat's own usage file (spec 7.10).
 const USAGE_COMMANDS = ['setUsage'];
-export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS, ...USAGE_COMMANDS];
+// Picks which of KakaoTalk's two chat lists shows, or gives KakaoTalk its own back (spec 7.15).
+const TAB_COMMANDS = ['setChatTab'];
+export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS, ...USAGE_COMMANDS, ...TAB_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -15,6 +17,8 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{
 const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'system', 'date', 'unknown']);
 const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
 const THEMES = new Set(['glass', 'terminal']);
+const TABS = new Set(['chats', 'openChats']);
+const isTab = (value, nullable = true) => (nullable && value === null) || TABS.has(value);
 const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MIN_HOST_VERSION = '0.1.2';
 export const MAX_PAGE_ROOMS = 20;
@@ -42,7 +46,7 @@ export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 // The host answers one request at a time; a send can hold it for about 6 s while it confirms, so anything
 // queued behind it waits longer than the port default. Link previews run apart but may take up to 5 s.
 const TIMEOUTS = {
-  getLinkPreview: 8000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
+  getLinkPreview: 8000, setChatTab: 15000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
   showInKakao: 15000, closeRoom: 15000, sendMessage: 15000, stagePhoto: 15000, sendPhotos: 20000,
 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
@@ -88,6 +92,7 @@ const PARAMS = {
   sendPhotos: p => objectWithKeys(p, ['roomToken', 'stageIds', 'requestId']) && isId(p.roomToken) && isId(p.requestId)
     && Array.isArray(p.stageIds) && p.stageIds.length >= 1 && p.stageIds.length <= 10 && p.stageIds.every(isId) && new Set(p.stageIds).size === p.stageIds.length,
   closeRoom: p => objectWithKeys(p, ['roomToken', 'draft']) && isId(p.roomToken) && codePoints(p.draft, MAX_TEXT),
+  setChatTab: p => objectWithKeys(p, ['tab']) && isTab(p.tab),
   setUsage: p => p !== null && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(key => key === 'consent' || key === 'theme')
     && (!Object.hasOwn(p, 'consent') || typeof p.consent === 'boolean') && (!Object.hasOwn(p, 'theme') || THEMES.has(p.theme)),
 };
@@ -134,6 +139,7 @@ const DATA = {
     && boundedText(d.hostVersion, 32) && boundedText(d.macOS, 32) && boundedText(d.kakaoVersion, 32, true) && typeof d.trusted === 'boolean'
     && typeof d.captureAllowed === 'boolean' && isCount(d.publicWindows, false) && isCount(d.serverWindows, false),
   getWallpaper: isImage,
+  setChatTab: d => objectWithKeys(d, ['tab']) && isTab(d.tab),
   setUsage: d => objectWithKeys(d, ['consent', 'installId']) && (d.consent === null || typeof d.consent === 'boolean')
     && (d.installId === null || (typeof d.installId === 'string' && INSTALL_ID.test(d.installId))),
 };
@@ -164,7 +170,10 @@ function validateHello(data) {
 function validateList(data, command) {
   const source = command === 'getMockChats' ? 'mock' : 'kakao-visible';
   const page = command === 'getChatPage';
-  if (!objectWithKeys(data, ['source', 'chats', 'observedAt', 'partial', 'firstRow', 'rowCount', ...(page ? ['nextRow'] : [])]) || data.source !== source
+  // A host the panel told its tab says which list a read shows.
+  const tabbed = data !== null && typeof data === 'object' && Object.hasOwn(data, 'tab');
+  if (!objectWithKeys(data, ['source', 'chats', 'observedAt', 'partial', 'firstRow', 'rowCount', ...(page ? ['nextRow'] : []), ...(tabbed ? ['tab'] : [])]) || data.source !== source
+    || (tabbed && !isTab(data.tab))
     || data.partial !== true || !Array.isArray(data.chats) || data.chats.length > 100
     || !isCount(data.firstRow, false) || !isCount(data.rowCount, false) || (page && !isCount(data.nextRow, false))
     || typeof data.observedAt !== 'string' || !ISO_TIME.test(data.observedAt)
@@ -180,7 +189,7 @@ function validateList(data, command) {
     ids.add(chat.id);
     return { id: chat.id, title: chat.title, preview: chat.preview, time: chat.time, unreadCount: chat.unreadCount, isSelf: chat.isSelf };
   });
-  return { source, chats, observedAt: data.observedAt, partial: true, firstRow: data.firstRow, rowCount: data.rowCount, ...(page ? { nextRow: data.nextRow } : {}) };
+  return { source, chats, observedAt: data.observedAt, partial: true, firstRow: data.firstRow, rowCount: data.rowCount, ...(page ? { nextRow: data.nextRow } : {}), ...(tabbed ? { tab: data.tab } : {}) };
 }
 
 export function validateResponse(message, request) {

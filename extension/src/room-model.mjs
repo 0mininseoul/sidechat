@@ -5,6 +5,9 @@ import { checkAttachment, MAX_ATTACHMENTS } from './compose.mjs';
 const HALT = new Set(['ROOM_UNAVAILABLE', 'ROOM_MISMATCH', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'CONNECT_FAILED', 'TIMEOUT', 'INVALID_RESPONSE', 'FOCUS_GUARD']);
 const LIST_INTERVAL = 2000;
 const LIST_INTERVAL_IN_ROOM = 5000;
+// A photo that failed for a passing reason is tried once more on its own; these say trying again will not help.
+const NO_AUTO_RETRY = new Set(['CAPTURE_DENIED', 'IMAGE_UNAVAILABLE', 'ROOM_UNAVAILABLE', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'TIMEOUT', 'CANCELLED']);
+const RETRY_MS = 1500;
 
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
@@ -38,10 +41,14 @@ export class RoomModel {
   #nextAttachment = 0;
   #captureHelp = false;
   #captures = Promise.resolve();
+  // How photos went since the panel opened, for "진단 복사": counts and codes only.
+  #photoStats = { ok: 0, failures: {}, slowestMs: 0 };
+  #now;
   #listeners = new Set();
 
-  constructor({ adapter, listModel, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), roomIntervalMs = 2000 }) {
+  constructor({ adapter, listModel, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), roomIntervalMs = 2000, now = () => Date.now() }) {
     this.#adapter = adapter;
+    this.#now = now;
     this.#listModel = listModel;
     this.#setTimer = (callback, delay) => setTimer(callback, delay);
     this.#clearTimer = timer => clearTimer(timer);
@@ -235,20 +242,44 @@ export class RoomModel {
     catch (error) { this.#set({ error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' }); }
   }
 
-  async ensureImage(imageId, retry = false) {
+  get photoStats() { return { ...this.#photoStats, failures: { ...this.#photoStats.failures } }; }
+
+  #setImage(imageId, entry) {
+    const images = { ...this.#state.images };
+    if (entry) images[imageId] = entry;
+    else delete images[imageId];
+    this.#set({ images });
+  }
+
+  // `wanted` says whether the photo is still in view when its turn comes; one scrolled away waits until it shows again.
+  // A photo that failed is tried again when asked (whatever the view says), and once on its own unless the reason says
+  // that cannot help.
+  async ensureImage(imageId, retry = false, wanted = () => true) {
     const existing = this.#state.images[imageId];
-    if (!this.#token || (existing && !(retry && existing.status === 'error'))) return;
+    const again = existing?.status === 'error' && (retry || (existing.tries < 2 && !NO_AUTO_RETRY.has(existing.code)));
+    if (!this.#token || (existing && !again)) return;
     const generation = this.#generation;
-    this.#set({ images: { ...this.#state.images, [imageId]: { status: 'loading' } } });
+    const tries = (existing?.tries ?? 0) + 1;
+    this.#setImage(imageId, { status: 'loading', tries });
     return this.#inTurn(generation, async () => {
+      if (!retry && !wanted()) { this.#setImage(imageId, existing?.status === 'error' ? existing : null); return; }
+      const started = this.#now();
       let entry;
       try {
         const image = await this.#whenFree(generation, () => this.#adapter.getImage(this.#token, imageId));
         entry = { status: 'ready', url: `data:${image.mime};base64,${image.base64}`, width: image.width, height: image.height };
+        this.#photoStats.ok++;
+        this.#photoStats.slowestMs = Math.max(this.#photoStats.slowestMs, this.#now() - started);
       } catch (error) {
-        entry = { status: 'error', code: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' };
+        const code = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+        entry = { status: 'error', code, tries };
+        if (code !== 'CANCELLED') this.#photoStats.failures[code] = (this.#photoStats.failures[code] ?? 0) + 1;
       }
-      if (generation === this.#generation) this.#set({ images: { ...this.#state.images, [imageId]: entry } });
+      if (generation !== this.#generation) return;
+      this.#setImage(imageId, entry);
+      if (entry.status === 'error' && tries < 2 && !NO_AUTO_RETRY.has(entry.code)) {
+        this.#setTimer(() => { if (generation === this.#generation && wanted()) void this.ensureImage(imageId, false, wanted); }, RETRY_MS);
+      }
     });
   }
 
@@ -280,11 +311,16 @@ export class RoomModel {
   }
 
   // Date dividers carry no readable text; their label is read from a capture once per divider.
-  async ensureDate(itemId) {
+  async ensureDate(itemId, wanted = () => true) {
     if (!this.#token || this.#state.dates[itemId]) return;
     const generation = this.#generation;
     this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
     return this.#inTurn(generation, async () => {
+      if (!wanted()) {
+        const { [itemId]: _, ...dates } = this.#state.dates;
+        this.#set({ dates });
+        return;
+      }
       let entry;
       try { entry = { status: 'ready', text: (await this.#whenFree(generation, () => this.#adapter.getDate(this.#token, itemId))).text }; }
       catch { entry = { status: 'fallback' }; }

@@ -5,22 +5,68 @@ import { messageParts } from './message-parts.mjs';
 // Room thread rendering. Images arrive as data: URLs from the model; links open through onOpenLink.
 const ICON_X = '<svg viewBox="0 0 10 10"><path d="m2.5 2.5 5 5m0-5-5 5"/></svg>';
 
+// A long address shows its site and the start of its path; the whole address opens on click.
+export function shortUrl(url) {
+  const bare = url.replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+  return bare.length > 32 ? `${bare.slice(0, 30)}…` : bare;
+}
+
+// KakaoTalk shows the start of a long text and ends it with an ellipsis; the host marks those with an item to show.
+export const looksCut = message => message.kind === 'text' && Boolean(message.itemId) && /(\.\.\.|…)\s*$/.test(message.text ?? '');
+
+// Photos and date labels are cut from captures of KakaoTalk one at a time, so each is asked for once it comes into view.
+export function whenSeen(handlers, node, keys, load) {
+  if (handlers.whenSeen) handlers.whenSeen(node, keys, load);
+  else load();
+}
+
 export function linkedText(className, text, onOpenLink) {
   const node = element('div', className);
   for (const part of splitLinks(text ?? '')) {
     if (part.text !== undefined) { node.append(document.createTextNode(part.text)); continue; }
-    const link = element('a', null, part.url);
+    const link = element('a', null, shortUrl(part.url));
     link.href = part.url;
+    link.title = part.url;
     link.addEventListener('click', event => { event.preventDefault(); onOpenLink(part.url); });
     node.append(link);
   }
   return node;
 }
 
-function meta(message, showTime) {
-  const box = element('span', 'meta');
+function meta(message, showTime, className = 'meta') {
+  const box = element('span', className);
   if (message.unreadCount > 0) box.append(element('span', 'count', String(message.unreadCount)));
   if (showTime && message.time) box.append(element('span', 't', message.time));
+  return box;
+}
+
+// What each failure means for a photo. Codes come from the host; nothing from a conversation is shown.
+const PHOTO_ERRORS = {
+  AX_TIMEOUT: '카카오톡 응답이 늦어 사진을 불러오지 못했어요.',
+  CAPTURE_TIMEOUT: '카카오톡 응답이 늦어 사진을 불러오지 못했어요.',
+  CAPTURE_NO_WINDOW: '카카오톡 방 창을 찾지 못해 사진을 불러오지 못했어요.',
+  CAPTURE_OFF_SCREEN: '카카오톡 방 창에 사진이 다 보이지 않아 불러오지 못했어요.',
+  CAPTURE_MINIMIZED: '카카오톡 방 창이 최소화돼 있어 사진을 불러오지 못했어요.',
+  IMAGE_UNAVAILABLE: '이 사진은 카카오톡에서 볼 수 있어요.',
+  ROOM_UNAVAILABLE: '방 창이 닫혀 사진을 불러오지 못했어요.',
+};
+export const photoErrorText = code => PHOTO_ERRORS[code] ?? '사진을 불러오지 못했어요.';
+
+function photoFailed(message, imageIds, code, handlers) {
+  const box = element('div', 'photo placeholder');
+  if (message.width && message.height) box.style.aspectRatio = `${message.width} / ${message.height}`;
+  const retry = element('button', 'chip', '다시 시도');
+  retry.type = 'button';
+  retry.addEventListener('click', () => imageIds.forEach(id => handlers.onImage(id, true)));
+  box.append(element('span', null, photoErrorText(code)), retry);
+  // Coming back into view is a chance for the one try a passing failure gets on its own.
+  whenSeen(handlers, box, imageIds.map(id => `image:${id}`), () => imageIds.forEach(id => handlers.onImage(id)));
+  if (message.itemId) {
+    const show = element('button', 'chip', '카카오톡에서 보기');
+    show.type = 'button';
+    show.addEventListener('click', () => handlers.onShow(message.itemId));
+    box.append(show);
+  }
   return box;
 }
 
@@ -38,21 +84,25 @@ function captureDenied(room, handlers, retry) {
 
 // A bundle keeps KakaoTalk's arrangement: each image is placed at its offset inside the bundle box.
 function bundle(message, room, handlers) {
-  if (message.images.some(image => room.images[image.imageId]?.code === 'CAPTURE_DENIED')) {
-    return captureDenied(room, handlers, () => message.images.forEach(image => handlers.onImage(image.imageId, true)));
+  const ids = message.images.map(image => image.imageId);
+  if (ids.some(id => room.images[id]?.code === 'CAPTURE_DENIED')) {
+    return captureDenied(room, handlers, () => ids.forEach(id => handlers.onImage(id, true)));
   }
-  const width = Math.min(240, message.width);
-  const scale = width / message.width;
+  const failed = ids.map(id => room.images[id]).find(entry => entry?.status === 'error');
+  if (failed && ids.every(id => room.images[id]?.status !== 'ready')) return photoFailed(message, ids.filter(id => room.images[id]?.status === 'error'), failed.code, handlers);
+  // Sized like KakaoTalk up to 240px, and narrower when the panel leaves less room beside the time.
   const box = element('button', 'bundle');
   box.type = 'button';
-  box.style.width = `${width}px`;
-  box.style.height = `${Math.round(message.height * scale)}px`;
+  box.style.width = `${Math.min(240, message.width)}px`;
+  box.style.aspectRatio = `${message.width} / ${message.height}`;
+  const share = (value, whole) => `${(value / whole) * 100}%`;
   if (message.itemId) { box.title = '카카오톡에서 보기'; box.addEventListener('click', () => handlers.onShow(message.itemId)); }
+  const missing = ids.filter(id => !room.images[id]);
+  if (missing.length) whenSeen(handlers, box, missing.map(id => `image:${id}`), () => missing.forEach(id => handlers.onImage(id)));
   for (const image of message.images) {
     const entry = room.images[image.imageId];
-    if (!entry) handlers.onImage(image.imageId);
     const cell = element(entry?.status === 'ready' ? 'img' : 'span', 'bundle-cell');
-    Object.assign(cell.style, { left: `${image.x * scale}px`, top: `${image.y * scale}px`, width: `${image.width * scale}px`, height: `${image.height * scale}px` });
+    Object.assign(cell.style, { left: share(image.x, message.width), top: share(image.y, message.height), width: share(image.width, message.width), height: share(image.height, message.height) });
     if (entry?.status === 'ready') { cell.alt = '사진'; cell.src = entry.url; }
     box.append(cell);
   }
@@ -62,7 +112,6 @@ function bundle(message, room, handlers) {
 export function photo(message, room, handlers, label) {
   if (message.images?.length > 1) return bundle(message, room, handlers);
   const entry = message.imageId && room.images[message.imageId];
-  if (message.imageId && !entry) handlers.onImage(message.imageId);
   const holder = element('div');
   if (entry?.status === 'ready') {
     const button = element('button', 'photo');
@@ -70,6 +119,8 @@ export function photo(message, room, handlers, label) {
     button.title = message.itemId ? '카카오톡에서 보기' : '';
     const img = element('img');
     img.alt = label;
+    // The size is known before the picture decodes, so the thread does not grow under the reader.
+    if (entry.width && entry.height) { img.width = entry.width; img.height = entry.height; }
     img.src = entry.url;
     button.append(img);
     if (message.itemId) button.addEventListener('click', () => handlers.onShow(message.itemId));
@@ -78,15 +129,13 @@ export function photo(message, room, handlers, label) {
   } else if (entry?.code === 'CAPTURE_DENIED') {
     holder.append(captureDenied(room, handlers, () => handlers.onImage(message.imageId, true)));
   } else if (entry?.status === 'error') {
-    const failed = element('div', 'photo placeholder');
-    const retry = element('button', null, '다시 시도');
-    retry.type = 'button';
-    retry.className = 'chip';
-    retry.addEventListener('click', () => handlers.onImage(message.imageId, true));
-    failed.append(element('span', null, '사진을 불러오지 못했어요'), retry);
-    holder.append(failed);
+    holder.append(photoFailed(message, [message.imageId], entry.code, handlers));
   } else {
-    holder.append(element('div', 'photo placeholder', '불러오는 중'));
+    const waiting = element('div', 'photo placeholder', '불러오는 중');
+    // KakaoTalk's own size for the photo, so the place it takes does not change when it arrives.
+    if (message.width && message.height) waiting.style.aspectRatio = `${message.width} / ${message.height}`;
+    if (message.imageId && !entry) whenSeen(handlers, waiting, [`image:${message.imageId}`], () => handlers.onImage(message.imageId));
+    holder.append(waiting);
   }
   if (label !== '사진') holder.append(element('div', 'photo-label', label));
   return holder;
@@ -116,17 +165,31 @@ function linkCard(url, room, handlers) {
   return card;
 }
 
-function textPart(part, message, room, handlers) {
+function cutButton(message, handlers) {
+  const show = element('button', 'cut', '카카오톡에서 전체 보기');
+  show.type = 'button';
+  show.addEventListener('click', () => handlers.onShow(message.itemId));
+  return show;
+}
+
+function textPart(part, message, room, handlers, tail) {
   const holder = element('div');
-  holder.append(linkedText(message.mine ? 'bubble' : 'text', part.text, handlers.onOpenLink));
+  const text = linkedText(message.mine ? 'bubble' : 'text', part.text, handlers.onOpenLink);
+  if (tail) text.append(tail);
+  holder.append(text);
   if (part.url) holder.append(linkCard(part.url, room, handlers));
+  if (looksCut(message)) holder.append(cutButton(message, handlers));
   return holder;
 }
 
-function content(message, room, handlers) {
+// `tail` is the time of someone else's message; it goes at the end of a last text that has no card under it.
+function content(message, room, handlers, tail = null) {
   const holder = element('div', 'parts');
-  for (const part of messageParts(message)) {
-    if (part.type === 'text') holder.append(textPart(part, message, room, handlers));
+  const parts = messageParts(message);
+  const last = parts.at(-1);
+  holder.placedTail = Boolean(tail && last?.type === 'text' && !last.url);
+  for (const part of parts) {
+    if (part.type === 'text') holder.append(textPart(part, message, room, handlers, holder.placedTail && part === last ? tail : null));
     else if (part.type === 'photo') holder.append(photo(message, room, handlers, '사진'));
     else if (part.type === 'video') holder.append(photo(message, room, handlers, '동영상 · 재생은 카카오톡에서'));
     else if (part.type === 'emoticon') {
@@ -157,9 +220,10 @@ export function renderThread(container, room, handlers) {
     if (index === room.firstUnreadIndex) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
     if (message.kind === 'date') {
       const entry = message.itemId ? room.dates?.[message.itemId] : null;
-      if (message.itemId && !entry) handlers.onDate?.(message.itemId);
       const label = message.text ?? (entry?.status === 'ready' ? entry.text : '');
-      out.push(label ? element('div', 'day', label) : element('div', 'day-line'));
+      const node = label ? element('div', 'day', label) : element('div', 'day-line');
+      if (message.itemId && !entry && handlers.onDate) whenSeen(handlers, node, [`date:${message.itemId}`], () => handlers.onDate(message.itemId));
+      out.push(node);
       group = null;
       return;
     }
@@ -179,7 +243,10 @@ export function renderThread(container, room, handlers) {
     }
     // Like KakaoTalk, the time sits beside each message that shows one there (the last of a minute).
     const item = element('div', 'item');
-    item.append(content(message, room, handlers), meta(message, true));
+    const tail = message.time || message.unreadCount > 0 ? meta(message, true, 'meta-inline') : null;
+    const body = content(message, room, handlers, tail);
+    item.append(body);
+    if (!body.placedTail) item.append(meta(message, true));
     group.node.append(item);
   });
   const sending = room.sending;

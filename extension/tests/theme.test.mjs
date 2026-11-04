@@ -161,3 +161,18 @@ test('the page sets a saved theme before anything is drawn', () => {
   new Function('localStorage', 'document', script)({ getItem: () => { throw new Error('blocked'); } }, { documentElement: other });
   assert.equal(other.dataset.theme, undefined);
 });
+
+test('a date with no label yet is a plain rule that asks for its label once in view', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  const seen = [];
+  const asked = [];
+  const calls = { ...handlers(), onDate: id => asked.push(id), whenSeen: (node, keys, load) => seen.push({ node, keys, load }) };
+  renderTerminal(container, room([message({ kind: 'date', text: null, itemId: 'date-1' })]), calls, new Set());
+  assert.equal(container.children.length, 1);
+  assert.equal(container.children[0].className, 'term-rule');
+  assert.deepEqual(seen.map(entry => entry.keys), [['date:date-1']]);
+  assert.deepEqual(asked, [], 'nothing is read before the rule shows');
+  seen[0].load();
+  assert.deepEqual(asked, ['date-1']);
+});

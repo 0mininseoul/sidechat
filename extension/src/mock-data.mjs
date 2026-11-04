@@ -4,6 +4,10 @@ const examples = [
   { id: 'mock-2', title: '나에게 메모', preview: '이번 주에 읽을 책 목록 적어두기', time: '오후 1:18', unreadCount: 0, isSelf: true },
   { id: 'mock-3', title: '주말 산책', preview: '토요일 아침에 공원에서 만나요.', time: '오전 10:30', unreadCount: 1, isSelf: false },
 ];
+const openExamples = [
+  { id: 'mock-4', title: '샘플 독서 모임', preview: '이번 달 책은 투표로 정해요.', time: '오후 3:05', unreadCount: 12, isSelf: false },
+  { id: 'mock-5', title: '샘플 동네 정보방', preview: '주말 장터 안내를 올려 둘게요.', time: '어제', unreadCount: 0, isSelf: false },
+];
 
 const conversations = {
   'mock-1': [
@@ -22,5 +26,5 @@ const conversations = {
   ],
 };
 
-export function offlineMockChats() { return examples.map(chat => ({ ...chat })); }
+export function offlineMockChats(tab = 'chats') { return (tab === 'openChats' ? openExamples : examples).map(chat => ({ ...chat })); }
 export function mockConversation(id) { return (conversations[id] || []).map(message => ({ ...message })); }

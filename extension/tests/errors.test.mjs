@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { errorHelp } from '../src/errors.mjs';
 import { disconnectCode } from '../src/protocol.mjs';
+import { photoErrorText } from '../src/view-room.mjs';
 
 const swift = readFileSync(new URL('../../host/Sources/Protocol.swift', import.meta.url), 'utf8');
 const hostCodes = [...swift.matchAll(/code: "([A-Z_]+)"/g)].map(match => match[1]);
-// These mean a bug or are handled before they reach a banner: a person can do nothing with them.
+// These mean a bug or are handled before they reach a banner: a person can do nothing with them. Capture failures are
+// shown in the photo itself.
+const captureCodes = hostCodes.filter(code => code.startsWith('CAPTURE_') && code !== 'CAPTURE_DENIED');
 const unseen = new Set(['FRAME_INVALID', 'FRAME_TOO_LARGE', 'FRAME_TIMEOUT', 'JSON_INVALID', 'REQUEST_INVALID', 'VERSION_UNSUPPORTED', 'COMMAND_UNSUPPORTED',
-  'CAPTURE_FAILED', 'IMAGE_UNAVAILABLE', 'LINK_BLOCKED', 'LINK_SKIPPED', 'LINK_FAILED', 'WALLPAPER_UNAVAILABLE', 'KAKAO_IN_USE']);
+  ...captureCodes, 'IMAGE_UNAVAILABLE', 'LINK_BLOCKED', 'LINK_SKIPPED', 'LINK_FAILED', 'WALLPAPER_UNAVAILABLE', 'KAKAO_IN_USE']);
 
 test('Chrome\'s reasons for losing the host become static codes', () => {
   assert.equal(disconnectCode('Specified native messaging host not found.'), 'HOST_MISSING');
@@ -42,4 +45,10 @@ test('a hidden chat list names both ways out, and full screen does not offer the
   assert.match(errorHelp('WINDOW_UNAVAILABLE').text, /모든 데스크탑/);
   assert.match(errorHelp('WINDOW_UNAVAILABLE').text, /같은 데스크탑/);
   assert.doesNotMatch(errorHelp('KAKAO_FULL_SCREEN').text, /데스크탑/);
+});
+
+test('a photo that failed says why in a sentence of its own', () => {
+  const plain = photoErrorText('NOT_A_CODE');
+  assert.ok(captureCodes.length >= 5);
+  for (const code of [...captureCodes.filter(code => code !== 'CAPTURE_FAILED'), 'IMAGE_UNAVAILABLE', 'ROOM_UNAVAILABLE', 'AX_TIMEOUT']) assert.notEqual(photoErrorText(code), plain, code);
 });

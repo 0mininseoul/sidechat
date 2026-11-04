@@ -58,7 +58,7 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics', 'setUsage'],
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics', 'setUsage', 'setChatTab'],
             'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
 
     def test_diagnostics_carry_only_versions_states_and_counts(self):
@@ -163,6 +163,17 @@ class HostTests(unittest.TestCase):
                    {'command': 'setUsage', 'params': {'theme': 'dark'}}, {'command': 'setUsage', 'params': {'title': 'x'}}]
             messages = self.usage_run(folder, *bad)
             self.assertEqual([m['error']['code'] for m in messages], ['REQUEST_INVALID'] * 4)
+
+    def test_tab_switch_names_a_list_and_never_touches_kakaotalk_in_tests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bad = [{'command': 'setChatTab'}, {'command': 'setChatTab', 'params': {}}, {'command': 'setChatTab', 'params': {'tab': 'friends'}},
+                   {'command': 'setChatTab', 'params': {'tab': 'chats', 'extra': 1}}]
+            good = [{'command': 'setChatTab', 'params': {'tab': 'openChats'}}, {'command': 'setChatTab', 'params': {'tab': None}}]
+            messages = self.usage_run(folder, *bad, *good)
+            self.assertEqual([m['error']['code'] for m in messages[:4]], ['REQUEST_INVALID'] * 4)
+            # The test build never looks up KakaoTalk; letting go of a list never picked has nothing to put back.
+            self.assertEqual(messages[4]['error']['code'], 'KAKAO_NOT_RUNNING')
+            self.assertEqual(messages[5]['error']['code'], 'KAKAO_NOT_RUNNING')
 
     def test_every_listed_origin_is_allowed(self):
         messages, code = self.run_host(frame(self.request()), SECOND_ORIGIN)

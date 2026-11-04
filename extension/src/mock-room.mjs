@@ -11,14 +11,17 @@ function convert(chatId) {
     { ...base, kind: 'date', mine: false, itemId: 'mock-date-1' },
     { ...base, kind: 'system', mine: false, text: '샘플 동료님이 들어왔습니다.' },
     sample[0],
-    { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:39', text: '참고 글이에요 https://example.com/article', unreadCount: 0, urls: ['https://example.com/article'] },
+    { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: null, text: '회의에서 나온 이야기를 정리해 보면, 화면 구성은 지금처럼 단순하게 두고 글자는 낱말 가운데에서 끊기지 않게 하자는 의견이 많았어요.', unreadCount: 0 },
+    { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:39', text: 'https://example.com/articles/2026/11/sidechat-preview-check?utm_source=sample&utm_medium=preview', unreadCount: 0, urls: ['https://example.com/articles/2026/11/sidechat-preview-check?utm_source=sample&utm_medium=preview'] },
     { ...base, kind: 'photo', mine: false, sender: '샘플 동료', time: '오후 2:39', unreadCount: 0, imageId: 'mock-photo-1', itemId: 'mock-item-1', width: 240, height: 180 },
     sample[1],
+    { ...base, kind: 'text', mine: true, time: '오후 2:40', text: 'https://example.com/articles/2026/11/sidechat-preview-check', unreadCount: 1, urls: ['https://example.com/articles/2026/11/sidechat-preview-check'] },
     { ...base, kind: 'photo', mine: true, time: '오후 2:40', unreadCount: 1, imageId: 'mock-b1', itemId: 'mock-b1', width: 255, height: 255,
       images: [{ imageId: 'mock-b1', x: 0, y: 0, width: 127, height: 255 }, { imageId: 'mock-b2', x: 128, y: 0, width: 127, height: 127 }, { imageId: 'mock-b3', x: 128, y: 128, width: 127, height: 127 }] },
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', unreadCount: 0, itemId: 'mock-item-2' },
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '반가워요! 잘 부탁해요', unreadCount: 0, itemId: 'mock-item-3' },
     { ...base, kind: 'file', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '회의자료.pdf', unreadCount: 0 },
+    { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:41', text: `긴 공지 예시예요. ${'내용이 길면 카카오톡은 앞부분만 보여 줘요. '.repeat(8)}...`, unreadCount: 0, itemId: 'mock-item-4' },
     sample[2],
   ];
 }

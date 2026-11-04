@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetLastRoom, readLastRoom, readLive, resume, saveDraft, saveLastRoom, saveLive } from '../src/resume.mjs';
+import { forgetLastRoom, readLastRoom, readLive, readTab, resume, saveDraft, saveLastRoom, saveLive, saveTab } from '../src/resume.mjs';
 
 function localFixture() {
   const stored = new Map();
@@ -129,3 +129,16 @@ for (const code of ['ROOM_LIST_PENDING', 'HOST_BUSY']) {
     assert.deepEqual(calls, ['connect', ['reopen', chat.id, true], ['keep', chat.id, code]]);
   });
 }
+
+test('the chosen list is the chats list unless open chats was picked', () => {
+  const stored = new Map();
+  const storage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
+  assert.equal(readTab(storage), 'chats');
+  saveTab(storage, 'openChats');
+  assert.equal(readTab(storage), 'openChats');
+  stored.set('sidechat.tab', 'friends');
+  assert.equal(readTab(storage), 'chats');
+  const blocked = () => { throw new Error('blocked'); };
+  assert.equal(readTab({ getItem: blocked }), 'chats');
+  assert.doesNotThrow(() => saveTab({ setItem: blocked }, 'openChats'));
+});

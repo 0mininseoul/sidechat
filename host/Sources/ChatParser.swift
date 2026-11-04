@@ -20,10 +20,13 @@ struct ChatSnapshot: Sendable {
     var firstRow = 0
     var rowCount = 0
     var nextRow: Int?
+    // Set only for a panel that picked a list: which list this read shows, nil inside when it cannot be told.
+    var tab: ChatTab??
     var json: [String: Any] {
         var fields: [String: Any] = ["source": source, "chats": chats.map(\.json), "observedAt": observedAt, "partial": true,
                                      "firstRow": firstRow, "rowCount": rowCount]
         if let nextRow { fields["nextRow"] = nextRow }
+        if let tab { fields["tab"] = tab?.rawValue ?? NSNull() }
         return fields
     }
 }

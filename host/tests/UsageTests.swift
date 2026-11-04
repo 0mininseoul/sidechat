@@ -2,6 +2,14 @@ import Foundation
 
 enum UsageTests {
     static func run() throws {
+        // Days follow Korean time whatever zone the Mac is set to: 00:30 KST is already the next day.
+        let saved = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: "America/Los_Angeles")!
+        let midnight = ISO8601DateFormatter().date(from: "2026-11-03T15:30:00Z")!
+        ParserTests.check(usageDate(midnight) == "2026-11-04", "a usage day starts at midnight in Korea")
+        ParserTests.check(usageDate(midnight.addingTimeInterval(-3_600)) == "2026-11-03", "the hour before still counts for the day before")
+        NSTimeZone.default = saved
+
         let folder = NSTemporaryDirectory() + "sidechat-usage-\(getpid())-\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(atPath: folder) }
         let store = UsageStore(folder: folder)

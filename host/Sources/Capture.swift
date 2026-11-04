@@ -50,11 +50,17 @@ struct WindowCandidate {
     let pid: pid_t
     let frame: CGRect
     let onScreen: Bool
+    var number: CGWindowID = 0
 }
 
-// The capture source for a room window: same owner and frame. KakaoTalk keeps a closed room window around, ordered
-// out, at the frame the reopened window takes (measured 2026-10-30), so when two match the one on screen wins.
-func matchingWindow(_ windows: [WindowCandidate], pid: pid_t, frame: CGRect) -> Int? {
+// The capture source for a room window: the window with its number, else the same owner and frame. KakaoTalk keeps a
+// closed room window around, ordered out, at the frame the reopened window takes (measured 2026-10-30), so when two
+// match by frame the one on screen wins.
+func matchingWindow(_ windows: [WindowCandidate], pid: pid_t, frame: CGRect, number: CGWindowID? = nil) -> Int? {
+    if let number, number != 0 {
+        let exact = windows.indices.filter { windows[$0].pid == pid && windows[$0].number == number }
+        if exact.count == 1 { return exact[0] }
+    }
     let matches = windows.indices.filter { windows[$0].pid == pid && windows[$0].frame.integral == frame.integral }
     if matches.count == 1 { return matches[0] }
     let visible = matches.filter { windows[$0].onScreen }
@@ -68,16 +74,28 @@ private final class CaptureBox: @unchecked Sendable {
     func get() -> Result<(CGImage, CGFloat), HostError>? { lock.lock(); defer { lock.unlock() }; return stored }
 }
 
-// Captures one window by owner and frame; the window may sit behind other apps. Never writes a file.
-func captureWindow(pid: pid_t, frame: CGRect) throws -> (CGImage, CGFloat) {
+private typealias GetWindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+// A private HIServices call that gives an accessibility window its window number. Looked up at run time, so a macOS
+// without it only falls back to matching by frame.
+private let getWindowNumber: GetWindowNumber? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow")
+    .map { unsafeBitCast($0, to: GetWindowNumber.self) }
+
+func windowNumber(_ window: AXUIElement) -> CGWindowID? {
+    var number: CGWindowID = 0
+    guard let getWindowNumber, getWindowNumber(window, &number) == .success, number != 0 else { return nil }
+    return number
+}
+
+// Captures one window by its number, or by owner and frame; the window may sit behind other apps. Never writes a file.
+func captureWindow(pid: pid_t, frame: CGRect, number: CGWindowID? = nil) throws -> (CGImage, CGFloat) {
     try ensureCaptureAllowed()
     let box = CaptureBox()
     let done = DispatchSemaphore(value: 0)
     Task.detached {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            let candidates = content.windows.map { WindowCandidate(pid: $0.owningApplication?.processID ?? 0, frame: $0.frame, onScreen: $0.isOnScreen) }
-            guard let index = matchingWindow(candidates, pid: pid, frame: frame) else { throw HostError.captureFailed }
+            let candidates = content.windows.map { WindowCandidate(pid: $0.owningApplication?.processID ?? 0, frame: $0.frame, onScreen: $0.isOnScreen, number: $0.windowID) }
+            guard let index = matchingWindow(candidates, pid: pid, frame: frame, number: number) else { throw HostError.captureNoWindow }
             let window = content.windows[index]
             let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
             let configuration = SCStreamConfiguration()
@@ -91,7 +109,7 @@ func captureWindow(pid: pid_t, frame: CGRect) throws -> (CGImage, CGFloat) {
         }
         done.signal()
     }
-    guard done.wait(timeout: .now() + 3) == .success, let result = box.get() else { throw HostError.captureFailed }
+    guard done.wait(timeout: .now() + 3) == .success, let result = box.get() else { throw HostError.captureTimeout }
     return try result.get()
 }
 

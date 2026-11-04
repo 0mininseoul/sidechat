@@ -45,6 +45,8 @@ func roomSearchRows(wanted: Int, screen: Int, rowCount: Int) -> [Int] {
 
 final class ChatListWalker: @unchecked Sendable {
     private let lock = NSLock()
+    let tabs: ChatTabs
+    init(tabs: ChatTabs = .live()) { self.tabs = tabs }
     private var scrolled = false
     private func noteScrolled(_ value: Bool) { lock.lock(); scrolled = value; lock.unlock() }
     private var isScrolled: Bool { lock.lock(); defer { lock.unlock() }; return scrolled }
@@ -72,11 +74,26 @@ final class ChatListWalker: @unchecked Sendable {
 
     // What a live read shows: the top of the list, unless the user has scrolled it themselves.
     func top(sessionID: String) throws -> ChatSnapshot {
+        try tabs.showWanted(prepare: putBack)
         if isScrolled { putBack() }
-        return try KakaoVisibleReader().snapshot(sessionID: sessionID)
+        return marked(try KakaoVisibleReader().snapshot(sessionID: sessionID))
+    }
+
+    // The panel's pick of KakaoTalk's two lists; nil lets go and puts the user's own list back (spec 7.15).
+    func selectTab(_ tab: ChatTab?) throws -> ChatTab? {
+        let shown = try tabs.select(tab, prepare: putBack)
+        if tab == nil { putBack() }
+        return shown
+    }
+
+    private func marked(_ snapshot: ChatSnapshot) -> ChatSnapshot {
+        var snapshot = snapshot
+        snapshot.tab = tabs.reported
+        return snapshot
     }
 
     func page(offset: Int, limit: Int, sessionID: String) throws -> ChatSnapshot {
+        try tabs.showWanted(prepare: putBack)
         let reader = KakaoVisibleReader()
         let list = try reader.locateList()
         let rowCount = try reader.rowCount(list.table)
@@ -94,14 +111,15 @@ final class ChatListWalker: @unchecked Sendable {
             shown.nextRow = offset
             return shown
         }
-        return ChatSnapshot(source: "kakao-visible", chats: page.chats, observedAt: ISO8601DateFormatter().string(from: Date()),
-                            firstRow: offset, rowCount: rowCount, nextRow: page.nextRow)
+        return marked(ChatSnapshot(source: "kakao-visible", chats: page.chats, observedAt: ISO8601DateFormatter().string(from: Date()),
+                                   firstRow: offset, rowCount: rowCount, nextRow: page.nextRow))
     }
 
     // Brings a room's row on screen and returns it. The list is not put back here: the row must stay on screen
     // until the caller has opened it.
     func reveal(chatId: String, title: String, preview: String?, time: String?, sessionID: String) throws -> AXUIElement {
         guard let wanted = Int(chatId.split(separator: "-").last ?? "") else { throw HostError.roomChanged }
+        try tabs.showWanted(prepare: putBack)
         let reader = KakaoVisibleReader()
         let list = try reader.locateList()
         let rowCount = try reader.rowCount(list.table)

@@ -2,6 +2,8 @@ import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index
 import { BridgeError, versionProblem } from './protocol.mjs';
 
 const PAGE_GAP_MS = 30;
+// KakaoTalk's two lists, picked with the buttons over its chat list.
+export const CHAT_TABS = ['chats', 'openChats'];
 const HOST_BUSY_WAIT_MS = 1000;
 const HOST_BUSY_TRIES = 8;
 
@@ -21,14 +23,17 @@ export class SidechatModel {
   #nextRow = 0;
   #syncHeld = false;
   #slowRead = false;
-  #state = { source: 'kakao-visible', chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
+  // The other tab's list, kept while it is not showing so switching back is instant.
+  #stash = new Map();
+  #state = { source: 'kakao-visible', tab: 'chats', chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
 
-  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0', sampleChats = null }) {
+  constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0', sampleChats = null, tab = 'chats' }) {
     this.#bridge = bridge;
     this.#extensionVersion = extensionVersion;
     // Samples exist only in the web preview and the tests.
     this.#sampleChats = sampleChats;
-    if (sampleChats) Object.assign(this.#state, { source: 'mock', chats: sampleChats(), selectedId: 'mock-1', listOrigin: 'offline' });
+    if (CHAT_TABS.includes(tab)) this.#state.tab = tab;
+    if (sampleChats) Object.assign(this.#state, { source: 'mock', chats: sampleChats(this.#state.tab), selectedId: 'mock-1', listOrigin: 'offline' });
     this.#setTimer = (callback, delay) => setTimer(callback, delay);
     this.#clearTimer = timer => clearTimer(timer);
     this.#liveInterval = liveIntervalMs;
@@ -50,6 +55,37 @@ export class SidechatModel {
     Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null, rowCount: null, synced: false });
     this.#nextRow = 0;
     this.#slowRead = false;
+    this.#stash.clear();
+  }
+
+  // Only a host that says so can switch KakaoTalk's list; with an older one the panel shows whatever KakaoTalk shows.
+  #switchesTabs() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('setChatTab'); }
+  get canSwitchTabs() { return this.#state.source === 'mock' || (this.#state.connection === 'connected' && this.#switchesTabs()); }
+
+  async setTab(tab) {
+    if (this.#disposed || !CHAT_TABS.includes(tab) || tab === this.#state.tab || !this.canSwitchTabs) return;
+    const { chats, rowCount, synced, observedAt } = this.#state;
+    this.#stash.set(this.#state.tab, { chats, rowCount, synced, observedAt, nextRow: this.#nextRow });
+    const kept = this.#stash.get(tab) ?? { chats: this.#state.source === 'mock' ? this.#sampleChats(tab) : [], rowCount: null, synced: false, observedAt: null, nextRow: 0 };
+    this.#stash.delete(tab);
+    const generation = ++this.#generation;
+    this.#stopLive();
+    this.#nextRow = kept.nextRow;
+    this.#slowRead = false;
+    Object.assign(this.#state, { tab, chats: kept.chats, rowCount: kept.rowCount, synced: kept.synced, observedAt: kept.observedAt, error: null, selectedId: kept.chats[0]?.id ?? null });
+    this.#emit();
+    if (this.#state.source === 'mock') return;
+    await this.#tellTab(tab, generation);
+    if (!this.#disposed && generation === this.#generation) this.#scheduleLive(0);
+  }
+
+  // A failed switch leaves KakaoTalk on its own tab; reads say which one they show.
+  async #tellTab(tab, generation) {
+    try { await this.#bridge.request('setChatTab', { tab }); } catch (error) {
+      if (this.#disposed || generation !== this.#generation || error?.code === 'CANCELLED') return;
+      this.#state.error = typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED';
+      this.#emit();
+    }
   }
 
   setSource(source) {
@@ -81,6 +117,8 @@ export class SidechatModel {
       this.#state.capabilities = hello.capabilities;
       if (this.#state.source === 'mock') await this.#read('getMockChats', generation);
       else {
+        if (this.#switchesTabs()) await this.#tellTab(this.#state.tab, generation);
+        if (this.#disposed || generation !== this.#generation) return;
         this.#state.loading = false;
         this.#emit();
         this.#scheduleLive(0);
@@ -112,6 +150,11 @@ export class SidechatModel {
       const data = offset === null ? await this.#bridge.request(command)
         : await this.#bridge.request('getChatPage', { offset, limit: offset ? PAGE_ROOMS : FIRST_PAGE_ROOMS });
       if (this.#disposed || generation !== this.#generation || data.source !== this.#state.source) return;
+      // Someone in KakaoTalk is looking at the other tab; the list waits until they leave it.
+      if (typeof data.tab === 'string' && data.tab !== this.#state.tab) {
+        if (!this.#disposed && generation === this.#generation) this.#scheduleLive(delay);
+        return;
+      }
       let chats = data.chats;
       if (offset !== null && data.nextRow > offset) {
         chats = offset ? appendPage(this.#state.chats, data.chats) : mergeTop([], data.chats);
@@ -177,10 +220,17 @@ export class SidechatModel {
   setActive(active) {
     if (this.#disposed) return;
     this.#active = Boolean(active);
-    if (this.#active) { this.#scheduleLive(0); return; }
+    const connected = this.#state.connection === 'connected';
+    if (this.#active) {
+      if (connected && this.#switchesTabs()) void this.#tellTab(this.#state.tab, this.#generation);
+      this.#scheduleLive(0);
+      return;
+    }
     this.#stopLive();
+    // Out of sight, KakaoTalk gets its own tab back; the host also puts its list back at the top.
+    if (connected && this.#switchesTabs()) void this.#bridge.request('setChatTab', { tab: null }).catch(() => {});
     // A read of the top makes the host put KakaoTalk's list back where it was.
-    if (this.#pageDue() && this.#nextRow) void this.#bridge.request('getVisibleChats').catch(() => {});
+    else if (this.#pageDue() && this.#nextRow) void this.#bridge.request('getVisibleChats').catch(() => {});
   }
 
   #fail(error, generation) {
@@ -214,7 +264,7 @@ export class SidechatModel {
     this.#stopLive();
     this.#clear();
     if (this.#state.source === 'mock' && this.#state.connection !== 'connected') {
-      Object.assign(this.#state, { chats: this.#sampleChats(), selectedId: 'mock-1', listOrigin: 'offline' });
+      Object.assign(this.#state, { chats: this.#sampleChats(this.#state.tab), selectedId: 'mock-1', listOrigin: 'offline' });
       this.#emit();
       return;
     }

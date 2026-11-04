@@ -632,3 +632,94 @@ test('without samples the panel starts on KakaoTalk with an empty list and canno
   assert.equal(model.state.source, 'kakao-visible');
   model.dispose();
 });
+
+const tabHello = id => ({ version: 1, id, ok: true, data: { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'getChatPage', 'setChatTab'], hostVersion: '0.1.4', minExtensionVersion: '0.0.0' } });
+const tabReply = (id, tab) => ({ version: 1, id, ok: true, data: { tab } });
+const tabbed = (id, titles, tab, extra) => { const reply = rows(id, titles, extra); reply.data.tab = tab; return reply; };
+const lastSent = port => port.sent.at(-1);
+
+async function connectTabs(tab = 'chats') {
+  const port = portFixture();
+  const timers = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port });
+  const model = new SidechatModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000, tab });
+  const connecting = model.connect();
+  port.receive(tabHello('sidechat-1'));
+  await settle();
+  return { model, port, timers, connecting };
+}
+
+test('a host that can switch lists is told the panel\'s tab before the first read', async () => {
+  const { model, port, timers, connecting } = await connectTabs('openChats');
+  assert.deepEqual(lastSent(port), { version: 1, id: 'sidechat-2', command: 'setChatTab', params: { tab: 'openChats' } });
+  assert.deepEqual(timers.delays(), [], 'nothing is read before the host has switched');
+  port.receive(tabReply('sidechat-2', 'openChats'));
+  await connecting;
+  assert.equal(model.state.connection, 'connected');
+  assert.equal(model.state.tab, 'openChats');
+  assert.deepEqual(timers.delays(), [0]);
+  model.dispose();
+});
+
+test('switching tabs asks the host to switch and keeps each tab\'s list for coming back', async () => {
+  const { model, port, timers, connecting } = await connectTabs();
+  port.receive(tabReply('sidechat-2', 'chats'));
+  await connecting;
+  timers.fire();
+  port.receive(tabbed('sidechat-3', ['가', '나'], 'chats', { rowCount: 2, nextRow: 2 }));
+  await settle();
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['가', '나']);
+  const switching = model.setTab('openChats');
+  assert.equal(model.state.tab, 'openChats');
+  assert.deepEqual(model.state.chats, []);
+  assert.deepEqual(lastSent(port).params, { tab: 'openChats' });
+  port.receive(tabReply(lastSent(port).id, 'openChats'));
+  await switching;
+  assert.deepEqual(timers.delays(), [0]);
+  timers.fire();
+  assert.deepEqual(lastSent(port).params, { offset: 0, limit: 16 }, 'the other tab is read from its start');
+  port.receive(tabbed(lastSent(port).id, ['오픈'], 'openChats', { rowCount: 1, nextRow: 1 }));
+  await settle();
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['오픈']);
+  void model.setTab('chats');
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['가', '나'], 'the first list comes back at once');
+  assert.equal(model.state.synced, true);
+  model.dispose();
+});
+
+test('a read that shows the other list is left out', async () => {
+  const { model, port, timers, connecting } = await connectTabs();
+  port.receive(tabReply('sidechat-2', 'chats'));
+  await connecting;
+  timers.fire();
+  port.receive(tabbed('sidechat-3', ['오픈'], 'openChats', { rowCount: 1, nextRow: 1 }));
+  await settle();
+  assert.deepEqual(model.state.chats, []);
+  assert.equal(model.state.synced, false);
+  assert.deepEqual(timers.delays(), [2000], 'the list tries again later');
+  model.dispose();
+});
+
+test('out of sight the panel gives KakaoTalk its own list back, and takes its tab again on return', async () => {
+  const { model, port, timers, connecting } = await connectTabs('openChats');
+  port.receive(tabReply('sidechat-2', 'openChats'));
+  await connecting;
+  model.setActive(false);
+  assert.deepEqual(lastSent(port).params, { tab: null });
+  assert.deepEqual(timers.delays(), []);
+  model.setActive(true);
+  assert.deepEqual(lastSent(port).params, { tab: 'openChats' });
+  assert.deepEqual(timers.delays(), [0]);
+  model.dispose();
+});
+
+test('with an older host the tab cannot change and nothing is sent about it', async () => {
+  const { model, port, timers } = await connectVisible();
+  timers.fire();
+  const sent = port.sent.length;
+  await model.setTab('openChats');
+  assert.equal(model.state.tab, 'chats');
+  assert.equal(model.canSwitchTabs, false);
+  assert.equal(port.sent.length, sent);
+  model.dispose();
+});

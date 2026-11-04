@@ -113,8 +113,8 @@ final class RoomSession {
         let (application, _) = try app()
         let (window, element) = try element(token: token, id: id)
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
-        guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true, let windowFrame = KakaoApp.frame(window),
-              let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
+        guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true else { throw HostError.captureMinimized }
+        guard let windowFrame = KakaoApp.frame(window), let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
         // The window the user is looking at stays where it is; something already on screen needs no scrolling.
         if let frame = KakaoApp.frame(element), !viewport.contains(frame), KakaoApp.isFrontmost { throw HostError.kakaoInUse }
         let scrolled = centre(element, area: area, table: table)
@@ -124,8 +124,8 @@ final class RoomSession {
                 _ = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, 1.0 as CFNumber)
             }
         }
-        guard let elementFrame = KakaoApp.frame(element), viewport.contains(elementFrame) else { throw HostError.captureFailed }
-        let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame)
+        guard let elementFrame = KakaoApp.frame(element), viewport.contains(elementFrame) else { throw HostError.captureOffScreen }
+        let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame, number: windowNumber(window))
         return try crop(capture: capture, scale: scale, window: windowFrame, element: elementFrame, inset: inset)
     }
 
