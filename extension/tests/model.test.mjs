@@ -713,6 +713,81 @@ test('out of sight the panel gives KakaoTalk its own list back, and takes its ta
   model.dispose();
 });
 
+const listsHello = id => ({ version: 1, id, ok: true, data: { readOnly: false, capabilities: ['hello', 'getMockChats', 'getVisibleChats', 'openRoom', 'getChatPage', 'setChatTab', 'getChatLists'], hostVersion: '0.1.6', minExtensionVersion: '0.0.0' } });
+const listsReply = (id, lists) => ({ version: 1, id, ok: true, data: { lists } });
+
+async function connectLists(tab = 'chats') {
+  const port = portFixture();
+  const timers = fakeTimers();
+  const bridge = new NativeBridge({ connectNative: () => port });
+  const model = new SidechatModel({ bridge, setTimer: timers.setTimer, clearTimer: timers.clearTimer, liveIntervalMs: 2000, tab });
+  const connecting = model.connect();
+  port.receive(listsHello('sidechat-1'));
+  await settle();
+  return { model, port, timers, connecting };
+}
+
+test('KakaoTalk with one chat list hides the toggle and never picks a list', async () => {
+  const { model, port, timers, connecting } = await connectLists('openChats');
+  assert.deepEqual(lastSent(port), { version: 1, id: 'sidechat-2', command: 'getChatLists' }, 'the shape is asked before anything else');
+  port.receive(listsReply('sidechat-2', 'single'));
+  await connecting;
+  assert.equal(model.state.connection, 'connected');
+  assert.equal(model.state.lists, 'single');
+  assert.equal(model.state.tab, 'chats', 'the one list shows as 채팅');
+  assert.equal(model.canSwitchTabs, false);
+  assert.equal(port.sent.filter(m => m.command === 'setChatTab').length, 0);
+  assert.deepEqual(timers.delays(), [0]);
+  const sent = port.sent.length;
+  await model.setTab('openChats');
+  assert.equal(port.sent.length, sent, 'the hidden toggle does nothing');
+  model.setActive(false);
+  assert.deepEqual(lastSent(port).params, { tab: null }, 'out of sight KakaoTalk still gets its pane back');
+  model.setActive(true);
+  assert.equal(lastSent(port).command, 'getChatLists', 'back in sight the shape is asked again');
+  model.dispose();
+});
+
+test('KakaoTalk with two lists keeps the toggle and the panel\'s pick', async () => {
+  const { model, port, connecting } = await connectLists('openChats');
+  port.receive(listsReply('sidechat-2', 'split'));
+  await settle();
+  assert.deepEqual(lastSent(port), { version: 1, id: 'sidechat-3', command: 'setChatTab', params: { tab: 'openChats' } });
+  port.receive(tabReply('sidechat-3', 'openChats'));
+  await connecting;
+  assert.equal(model.state.lists, 'split');
+  assert.equal(model.state.tab, 'openChats');
+  assert.equal(model.canSwitchTabs, true);
+  model.dispose();
+});
+
+test('a shape not known yet is asked again after a read, and the pick comes back when lists split again', async () => {
+  const { model, port, timers, connecting } = await connectLists('openChats');
+  port.receive(listsReply('sidechat-2', null));
+  await settle();
+  assert.deepEqual(lastSent(port).params, { tab: 'openChats' }, 'until the shape is known the panel acts as before');
+  port.receive(tabReply('sidechat-3', null));
+  await connecting;
+  assert.equal(model.state.lists, null);
+  timers.fire();
+  port.receive(tabbed(lastSent(port).id, ['가'], null, { rowCount: 1, nextRow: 1 }));
+  await settle();
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['가']);
+  assert.equal(lastSent(port).command, 'getChatLists');
+  port.receive(listsReply(lastSent(port).id, 'single'));
+  await settle();
+  assert.equal(model.state.lists, 'single');
+  assert.equal(model.state.tab, 'chats');
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['가'], 'the list read is kept');
+  model.setActive(false);
+  model.setActive(true);
+  port.receive(listsReply(lastSent(port).id, 'split'));
+  await settle();
+  assert.equal(model.state.tab, 'openChats', 'the earlier pick comes back');
+  assert.deepEqual(lastSent(port).params, { tab: 'openChats' });
+  model.dispose();
+});
+
 test('with an older host the tab cannot change and nothing is sent about it', async () => {
   const { model, port, timers } = await connectVisible();
   timers.fire();

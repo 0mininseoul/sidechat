@@ -145,6 +145,34 @@ import Darwin
         listRejected(listWindow(children), "navigation label cannot substitute content heading")
         listRejected(VisibleListNode(role: "AXWindow", title: "검색 결과", minimized: false, children: listWindow().children), "unknown main window rejected")
         listRejected(VisibleListNode(role: "AXWindow", title: "카카오톡", minimized: true, children: listWindow().children), "minimized window rejected")
+        // KakaoTalk with open chats not split out: a 채팅 text heading instead of the 채팅 / 오픈채팅 buttons (spec 7.17).
+        var single = listWindow().children
+        single[3] = VisibleListNode(role: "AXStaticText", value: "채팅")
+        let oneList = try discoverVisibleList(listWindow(single))
+        check(oneList.mode == .structural && oneList.path == [5, 0], "a 채팅 text heading selects the one chat list")
+        listRejected(listWindow(listWindow().children + [VisibleListNode(role: "AXStaticText", value: "채팅")]), "a heading button and a heading text at once fail closed")
+        single[3] = VisibleListNode(role: "AXStaticText", value: "친구")
+        listRejected(listWindow(single), "another pane's heading is no chat list")
+        func shape(_ window: VisibleListNode) -> String {
+            do { _ = try visibleListShape(window); return "ok" } catch let problem as ListShapeProblem { return problem.reason } catch { return "other" }
+        }
+        check(shape(listWindow()) == "ok", "a good list has no shape problem")
+        var broken = listWindow().children
+        broken.remove(at: 1)
+        check(shape(listWindow(broken)) == "sidebar", "a missing side bar button is named")
+        broken = listWindow().children
+        broken.remove(at: 3)
+        check(shape(listWindow(broken)) == "heading", "a missing heading is named")
+        broken = listWindow().children
+        broken.append(VisibleListNode(role: "AXScrollArea", children: [VisibleListNode(role: "AXTable")]))
+        check(shape(listWindow(broken)) == "tables", "two tables are named")
+        broken = listWindow().children
+        broken[5] = VisibleListNode(role: "AXTable")
+        check(shape(listWindow(broken)) == "path", "a table outside a scroll area is named")
+        broken = listWindow().children
+        broken[5] = VisibleListNode(role: "AXScrollArea", children: [VisibleListNode(role: "AXTable"), VisibleListNode(role: "AXButton")])
+        check(shape(listWindow(broken)) == "container", "an odd scroll area is named")
+        check(shape(VisibleListNode(role: "AXWindow", title: "카카오톡", minimized: true, children: listWindow().children)) == "window", "a minimized window is named")
         let semantic = try discoverVisibleList(listWindow([
             VisibleListNode(role: "AXButton", label: "채팅"),
             VisibleListNode(role: "AXTextField", label: "검색"),

@@ -25,14 +25,17 @@ export class SidechatModel {
   #slowRead = false;
   // The other tab's list, kept while it is not showing so switching back is instant.
   #stash = new Map();
-  #state = { source: 'kakao-visible', tab: 'chats', chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
+  // lists: KakaoTalk keeps open chats in a list of their own ('split'), in the one chat list ('single'), or not known yet.
+  #state = { source: 'kakao-visible', tab: 'chats', lists: null, chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
+  // The list the person picked; with one list it waits for KakaoTalk to split them again.
+  #pickedTab = 'chats';
 
   constructor({ bridge, setTimer = (callback, delay) => globalThis.setTimeout(callback, delay), clearTimer = timer => globalThis.clearTimeout(timer), liveIntervalMs = 2000, extensionVersion = '0.0.0', sampleChats = null, tab = 'chats' }) {
     this.#bridge = bridge;
     this.#extensionVersion = extensionVersion;
     // Samples exist only in the web preview and the tests.
     this.#sampleChats = sampleChats;
-    if (CHAT_TABS.includes(tab)) this.#state.tab = tab;
+    if (CHAT_TABS.includes(tab)) this.#state.tab = this.#pickedTab = tab;
     if (sampleChats) Object.assign(this.#state, { source: 'mock', chats: sampleChats(this.#state.tab), selectedId: 'mock-1', listOrigin: 'offline' });
     this.#setTimer = (callback, delay) => setTimer(callback, delay);
     this.#clearTimer = timer => clearTimer(timer);
@@ -43,6 +46,7 @@ export class SidechatModel {
       this.#clear();
       this.#state.connection = 'offline';
       this.#state.capabilities = [];
+      this.#state.lists = null;
       this.#state.error = code;
       this.#emit();
     });
@@ -60,10 +64,14 @@ export class SidechatModel {
 
   // Only a host that says so can switch KakaoTalk's list; with an older one the panel shows whatever KakaoTalk shows.
   #switchesTabs() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('setChatTab'); }
-  get canSwitchTabs() { return this.#state.source === 'mock' || (this.#state.connection === 'connected' && this.#switchesTabs()); }
+  // A host that can say whether KakaoTalk splits open chats out; with one list there is nothing to pick (spec 7.17).
+  #asksLists() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('getChatLists'); }
+  #picksTab() { return this.#switchesTabs() && this.#state.lists !== 'single'; }
+  get canSwitchTabs() { return this.#state.source === 'mock' || (this.#state.connection === 'connected' && this.#picksTab()); }
 
   async setTab(tab) {
     if (this.#disposed || !CHAT_TABS.includes(tab) || tab === this.#state.tab || !this.canSwitchTabs) return;
+    this.#pickedTab = tab;
     const { chats, rowCount, synced, observedAt } = this.#state;
     this.#stash.set(this.#state.tab, { chats, rowCount, synced, observedAt, nextRow: this.#nextRow });
     const kept = this.#stash.get(tab) ?? { chats: this.#state.source === 'mock' ? this.#sampleChats(tab) : [], rowCount: null, synced: false, observedAt: null, nextRow: 0 };
@@ -88,6 +96,28 @@ export class SidechatModel {
     }
   }
 
+  // Asks whether KakaoTalk keeps one chat list or two. One list shows as 채팅 with no toggle; when the lists split again
+  // the person's pick comes back. An answer the host cannot give yet changes nothing.
+  async #learnLists(generation) {
+    let lists;
+    try { ({ lists } = await this.#bridge.request('getChatLists')); } catch { return; }
+    if (this.#disposed || generation !== this.#generation || lists === null || lists === this.#state.lists) return;
+    const was = this.#state.lists;
+    this.#state.lists = lists;
+    this.#stash.clear();
+    if (lists === 'single') this.#state.tab = 'chats';
+    else if (was === 'single' && this.#pickedTab !== this.#state.tab) {
+      this.#nextRow = 0;
+      Object.assign(this.#state, { tab: this.#pickedTab, chats: [], rowCount: null, synced: false, observedAt: null, selectedId: null });
+    }
+    this.#emit();
+  }
+
+  async #learnThenTell(generation) {
+    await this.#learnLists(generation);
+    if (!this.#disposed && generation === this.#generation && this.#picksTab()) await this.#tellTab(this.#state.tab, generation);
+  }
+
   setSource(source) {
     if (this.#disposed || !['mock', 'kakao-visible'].includes(source) || source === this.#state.source || (source === 'mock' && !this.#sampleChats)) return;
     this.#generation++;
@@ -103,6 +133,7 @@ export class SidechatModel {
     if (this.#disposed || this.#state.connection === 'connecting' || this.#state.connection === 'connected') return;
     const generation = ++this.#generation;
     this.#clear();
+    this.#state.lists = null;
     this.#state.connection = 'connecting';
     this.#state.loading = true;
     this.#emit();
@@ -117,7 +148,9 @@ export class SidechatModel {
       this.#state.capabilities = hello.capabilities;
       if (this.#state.source === 'mock') await this.#read('getMockChats', generation);
       else {
-        if (this.#switchesTabs()) await this.#tellTab(this.#state.tab, generation);
+        if (this.#asksLists()) await this.#learnLists(generation);
+        if (this.#disposed || generation !== this.#generation) return;
+        if (this.#picksTab()) await this.#tellTab(this.#state.tab, generation);
         if (this.#disposed || generation !== this.#generation) return;
         this.#state.loading = false;
         this.#emit();
@@ -168,6 +201,8 @@ export class SidechatModel {
       this.#slowRead = false;
       Object.assign(this.#state, { chats, selectedId: this.#selectionIn(chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null, rowCount: data.rowCount ?? null });
       this.#emit();
+      // A read may have just brought KakaoTalk to its chats pane, and a list the host cannot name may be one list now.
+      if (this.#asksLists() && (this.#state.lists === null || (this.#state.lists === 'split' && data.tab === null))) void this.#learnLists(generation);
     } catch (error) { this.#fail(error, generation); }
     if (!this.#disposed && generation === this.#generation) this.#scheduleLive(delay);
   }
@@ -222,7 +257,8 @@ export class SidechatModel {
     this.#active = Boolean(active);
     const connected = this.#state.connection === 'connected';
     if (this.#active) {
-      if (connected && this.#switchesTabs()) void this.#tellTab(this.#state.tab, this.#generation);
+      if (connected && this.#asksLists()) void this.#learnThenTell(this.#generation);
+      else if (connected && this.#switchesTabs()) void this.#tellTab(this.#state.tab, this.#generation);
       this.#scheduleLive(0);
       return;
     }

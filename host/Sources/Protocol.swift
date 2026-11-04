@@ -18,12 +18,14 @@ let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "open
 // Commands that take params and touch only Sidechat's own files.
 let usageCommands = ["setUsage"]
 // Picks which of KakaoTalk's two chat lists shows (spec 7.15).
+// getChatLists only reads the chats pane's shape (spec 7.17); it takes no params.
 let tabCommands = ["setChatTab"]
+let listShapeCommands = ["getChatLists"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
-let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "setChatTab"]
+let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "setChatTab", "getChatLists"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom", "setChatTab"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage", "setChatTab"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage", "setChatTab", "getChatLists"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
 let minimumExtensionVersion = "0.1.2"
@@ -197,7 +199,7 @@ func decodeRequest(_ bytes: Data) throws -> Request {
         throw RequestFailure(error: .request, id: id)
     }
     guard tokens["version"] == "1" else { throw RequestFailure(error: .version, id: id) }
-    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands + usageCommands + tabCommands).contains(command) else {
+    guard let command = fields["command"] as? String, (baseCommands + listCommands + roomCommands + utilityCommands + usageCommands + tabCommands + listShapeCommands).contains(command) else {
         throw RequestFailure(error: .command, id: id)
     }
     let params = fields["params"] as? [String: Any]

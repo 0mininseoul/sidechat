@@ -58,14 +58,14 @@ class HostTests(unittest.TestCase):
         messages, code = self.run_host(frame(self.request()))
         self.assertEqual(code, 0)
         self.assertEqual(messages, [{'version': 1, 'id': 'test-1', 'ok': True, 'data': {
-            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics', 'setUsage', 'setChatTab'],
+            'readOnly': False, 'capabilities': ['hello', 'getMockChats', 'getVisibleChats', 'getChatPage', 'getLinkPreview', 'openRoom', 'getRoomMessages', 'closeRoom', 'getRoomImage', 'getRoomDate', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics', 'setUsage', 'setChatTab', 'getChatLists'],
             'hostVersion': '9.8.7', 'minExtensionVersion': '0.1.2'}}])
 
     def test_diagnostics_carry_only_versions_states_and_counts(self):
         messages, _ = self.run_host(frame(self.request(command='getDiagnostics')))
         data = messages[0]['data']
-        self.assertEqual(set(data), {'hostVersion', 'macOS', 'kakaoVersion', 'kakaoPane', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'})
-        self.assertEqual((data['hostVersion'], data['kakaoVersion'], data['kakaoPane'], data['trusted'], data['captureAllowed'], data['publicWindows'], data['serverWindows']), ('9.8.7', None, None, False, False, 0, 0))
+        self.assertEqual(set(data), {'hostVersion', 'macOS', 'kakaoVersion', 'kakaoPane', 'kakaoLists', 'listShape', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'})
+        self.assertEqual((data['hostVersion'], data['kakaoVersion'], data['kakaoPane'], data['kakaoLists'], data['listShape'], data['trusted'], data['captureAllowed'], data['publicWindows'], data['serverWindows']), ('9.8.7', None, None, None, None, False, False, 0, 0))
         self.assertRegex(data['macOS'], r'^\d+\.\d+\.\d+$')
 
     def test_accessibility_request_stays_out_of_the_system_in_tests(self):
@@ -174,6 +174,12 @@ class HostTests(unittest.TestCase):
             # The test build never looks up KakaoTalk; letting go of a list never picked has nothing to put back.
             self.assertEqual(messages[4]['error']['code'], 'KAKAO_NOT_RUNNING')
             self.assertEqual(messages[5]['error']['code'], 'KAKAO_NOT_RUNNING')
+
+    def test_list_shape_takes_no_params_and_never_touches_kakaotalk_in_tests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            messages = self.usage_run(folder, {'command': 'getChatLists', 'params': {}}, {'command': 'getChatLists'})
+            self.assertEqual(messages[0]['error']['code'], 'REQUEST_INVALID')
+            self.assertEqual(messages[1]['error']['code'], 'KAKAO_NOT_RUNNING')
 
     def test_every_listed_origin_is_allowed(self):
         messages, code = self.run_host(frame(self.request()), SECOND_ORIGIN)

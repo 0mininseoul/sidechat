@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diagnosticText } from '../src/diagnostics.mjs';
 
-const host = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: '26.9.0', kakaoPane: 'friends', trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
+const host = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: '26.9.0', kakaoPane: 'friends', kakaoLists: 'single', listShape: 'heading', trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
 
 test('the report lists versions, states and counts', () => {
   assert.equal(diagnosticText({ extensionVersion: '0.1.2', theme: 'terminal', tab: 'openChats', connection: 'connected', rowCount: 1976, error: 'KAKAO_FULL_SCREEN', host, installId: '0f8e2c1a-1b2c-4d3e-8f90-112233445566',
@@ -13,6 +13,8 @@ test('the report lists versions, states and counts', () => {
     'macOS: 26.5.1',
     '카카오톡: 26.9.0',
     '카카오톡 탭: 친구',
+    '채팅 목록: 하나',
+    '목록 구조: heading',
     '연결: connected',
     '테마: terminal',
     '목록: 오픈채팅',
@@ -36,6 +38,16 @@ test('with no connection the report says what it could not ask', () => {
   assert.match(text, /사진: 없음/);
   assert.match(text, /목록: 채팅/);
   assert.match(text, /카카오톡 탭: 확인 불가/);
+  assert.match(text, /채팅 목록: 확인 불가/);
+  assert.match(text, /목록 구조: 확인 불가/);
+});
+
+test('the chat list\'s shape and where its check stopped are named', () => {
+  const lines = extra => diagnosticText({ extensionVersion: '0.1.6', theme: 'glass', connection: 'connected', rowCount: null, error: null, host: { ...host, ...extra } }).split('\n');
+  assert.ok(lines({ kakaoLists: 'split', listShape: 'ok' }).includes('채팅 목록: 나눔(채팅·오픈채팅)'));
+  assert.ok(lines({ kakaoLists: 'split', listShape: 'ok' }).includes('목록 구조: 정상'));
+  assert.ok(lines({ kakaoLists: null, listShape: 'tables' }).includes('채팅 목록: 확인 불가'));
+  assert.ok(lines({ kakaoLists: null, listShape: 'tables' }).includes('목록 구조: tables'));
 });
 
 test('KakaoTalk\'s pane is named in its own words, and an unknown screen says so', () => {

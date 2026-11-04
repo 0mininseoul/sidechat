@@ -102,6 +102,11 @@ while true {
                 case .failure(let error): response = errorResponse(error, id: request.id)
                 }
                 guard transport.writeResponse(response) else { finish(74) }
+            case "getChatLists":
+                let response: [String: Any]
+                do { response = successResponse(id: request.id, data: ["lists": try chatList.tabs.listsNow()?.rawValue ?? NSNull()]) }
+                catch let error as HostError { response = errorResponse(error, id: request.id) }
+                guard transport.writeResponse(response) else { finish(74) }
             case "setChatTab":
                 let response: [String: Any]
                 do {

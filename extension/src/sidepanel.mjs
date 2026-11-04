@@ -139,6 +139,8 @@ function renderListView(state) {
   $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
   $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
+  // With open chats kept in the one chat list there is nothing to pick, so the toggle row goes (spec 7.17).
+  document.querySelector('.p-header.list').hidden = visible && connected && state.lists === 'single';
   for (const button of document.querySelectorAll('.tab')) {
     button.setAttribute('aria-pressed', String(button.dataset.tab === state.tab));
     button.disabled = !model.canSwitchTabs;

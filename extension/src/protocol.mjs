@@ -9,7 +9,9 @@ const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'o
 const USAGE_COMMANDS = ['setUsage'];
 // Picks which of KakaoTalk's two chat lists shows, or gives KakaoTalk its own back (spec 7.15).
 const TAB_COMMANDS = ['setChatTab'];
-export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS, ...USAGE_COMMANDS, ...TAB_COMMANDS];
+// Reads whether KakaoTalk keeps open chats in their own list or in the one chat list (spec 7.17).
+const LIST_SHAPE_COMMANDS = ['getChatLists'];
+export const COMMANDS = [...BASE_COMMANDS, ...LIST_COMMANDS, ...ROOM_COMMANDS, ...UTILITY_COMMANDS, ...USAGE_COMMANDS, ...TAB_COMMANDS, ...LIST_SHAPE_COMMANDS];
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MOCK_IDS = new Set(['mock-1', 'mock-2', 'mock-3']);
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -19,6 +21,11 @@ const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
 const THEMES = new Set(['glass', 'terminal']);
 const TABS = new Set(['chats', 'openChats']);
 const PANES = new Set(['chatrooms', 'friends', 'more', 'unknown']);
+const LISTS = new Set(['split', 'single']);
+// Where the host's list check stopped: a fixed lowercase word.
+const SHAPE = /^[a-z]{1,16}$/;
+// Fields newer hosts add to the diagnostics; older ones leave them out.
+const DIAGNOSTIC_EXTRAS = ['kakaoPane', 'kakaoLists', 'listShape'];
 const isTab = (value, nullable = true) => (nullable && value === null) || TABS.has(value);
 const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MIN_HOST_VERSION = '0.1.2';
@@ -47,7 +54,7 @@ export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 // The host answers one request at a time; a send can hold it for about 6 s while it confirms, so anything
 // queued behind it waits longer than the port default. Link previews run apart but may take up to 5 s.
 const TIMEOUTS = {
-  getLinkPreview: 8000, setChatTab: 15000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
+  getLinkPreview: 8000, setChatTab: 15000, getChatLists: 15000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
   showInKakao: 15000, closeRoom: 15000, sendMessage: 15000, stagePhoto: 15000, sendPhotos: 20000,
 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
@@ -136,13 +143,17 @@ const DATA = {
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
   claimHost: d => objectWithKeys(d, ['claimed']) && d.claimed === true,
   openAccessibilitySettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
-  // kakaoPane came with 0.1.5 hosts; older ones leave it out.
-  getDiagnostics: d => objectWithKeys(d, ['hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows', ...(d !== null && typeof d === 'object' && Object.hasOwn(d, 'kakaoPane') ? ['kakaoPane'] : [])])
+  // kakaoPane came with 0.1.5 hosts, kakaoLists and listShape with 0.1.6; older ones leave them out.
+  getDiagnostics: d => d !== null && typeof d === 'object'
+    && objectWithKeys(d, ['hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows', ...DIAGNOSTIC_EXTRAS.filter(key => Object.hasOwn(d, key))])
     && (!Object.hasOwn(d, 'kakaoPane') || d.kakaoPane === null || PANES.has(d.kakaoPane))
+    && (!Object.hasOwn(d, 'kakaoLists') || d.kakaoLists === null || LISTS.has(d.kakaoLists))
+    && (!Object.hasOwn(d, 'listShape') || d.listShape === null || (typeof d.listShape === 'string' && SHAPE.test(d.listShape)))
     && boundedText(d.hostVersion, 32) && boundedText(d.macOS, 32) && boundedText(d.kakaoVersion, 32, true) && typeof d.trusted === 'boolean'
     && typeof d.captureAllowed === 'boolean' && isCount(d.publicWindows, false) && isCount(d.serverWindows, false),
   getWallpaper: isImage,
   setChatTab: d => objectWithKeys(d, ['tab']) && isTab(d.tab),
+  getChatLists: d => objectWithKeys(d, ['lists']) && (d.lists === null || LISTS.has(d.lists)),
   setUsage: d => objectWithKeys(d, ['consent', 'installId']) && (d.consent === null || typeof d.consent === 'boolean')
     && (d.installId === null || (typeof d.installId === 'string' && INSTALL_ID.test(d.installId))),
 };

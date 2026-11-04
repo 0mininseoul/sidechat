@@ -8,6 +8,8 @@ enum ChatTabTests {
     final class FakeKakao {
         var shown: ChatTab = .chats
         var pane: KakaoPane = .chatrooms
+        var lists: ChatLists = .split
+        var pressFails = false
         var paneLag = 0
         var paneStuck = false
         private var pendingPane: KakaoPane?
@@ -24,8 +26,9 @@ enum ChatTabTests {
             return pane
         }
         lazy var tabs = ChatTabs(look: { () -> (look: ListLook, rows: Int)? in self.pane == .chatrooms ? (self.layouts[self.shown]!, self.rows[self.shown]!) : nil },
-                                 press: { self.presses.append($0); self.log.append($0.rawValue); self.shown = $0 }, userInKakao: { self.front }, settle: 0.01,
-                                 pane: { self.readPane() },
+                                 press: { self.presses.append($0); self.log.append($0.rawValue); if self.pressFails { throw HostError.list }; self.shown = $0 },
+                                 userInKakao: { self.front }, settle: 0.01,
+                                 pane: { self.readPane() }, lists: { self.pane == .chatrooms ? self.lists : nil },
                                  pressPane: { self.panePresses.append($0); self.log.append($0.rawValue); if self.paneStuck { return }; if self.paneLag == 0 { self.pane = $0 } else { self.pendingPane = $0 } },
                                  paneSettle: 0.2)
     }
@@ -86,7 +89,7 @@ enum ChatTabTests {
         try alike.tabs.showWanted {}
         check(alike.presses == [.openChats] && alike.tabs.reported == .some(.openChats), "alike lists rely on the last press")
 
-        let unreadable = ChatTabs(look: { nil }, press: { _ in }, userInKakao: { false }, settle: 0.01, pane: { .chatrooms }, pressPane: { _ in })
+        let unreadable = ChatTabs(look: { nil }, press: { _ in }, userInKakao: { false }, settle: 0.01, pane: { .chatrooms }, lists: { .split }, pressPane: { _ in })
         check(try unreadable.select(.openChats) {} == nil, "a list that cannot be read is never pressed")
         try runPanes()
     }
@@ -164,6 +167,36 @@ enum ChatTabTests {
         check(code { try stuck.tabs.showWanted {} } == "KAKAO_OTHER_PANE" && stuck.panePresses.count == 1, "a pane that never changes stops the read")
         _ = try stuck.tabs.select(nil) {}
         check(stuck.panePresses.count == 1, "and leaves nothing to put back")
+
+        // Open chats not split out: one list, no list buttons to press (spec 7.17).
+        let singleMarks = [item("AXStaticText", "", "", "채팅"), item("AXButton", "", "검색", ""), item("AXScrollArea", "", "", "")]
+        check(chatLists(sidebar + chatsMarks) == .split && chatLists(sidebar + singleMarks) == .single, "the chats pane's two shapes are told apart")
+        check(kakaoPane(sidebar + singleMarks) == .chatrooms, "one list is still the chats pane")
+        check(chatLists(sidebar + [item("AXButton", "", "채팅", "")]) == nil && chatLists(sidebar + chatsMarks + [singleMarks[0]]) == nil, "half or mixed shapes are unknown")
+        check(chatLists(sidebar + [friendsMark]) == nil, "the friends pane has no chat list shape")
+
+        let one = FakeKakao()
+        one.lists = .single
+        check(try one.tabs.select(.openChats) {} == nil && one.presses.isEmpty, "with one list no list button is pressed")
+        try one.tabs.showWanted {}
+        check(one.presses.isEmpty && one.tabs.reported == .some(nil), "and reads carry no list")
+        check(try one.tabs.listsNow() == .single, "the shape is told on request")
+        _ = try one.tabs.select(nil) {}
+        check(one.log.isEmpty, "and nothing is put back")
+
+        let oneFromFriends = FakeKakao()
+        oneFromFriends.lists = .single
+        oneFromFriends.pane = .friends
+        check(try oneFromFriends.tabs.listsNow() == nil, "off the chats pane the shape is unknown")
+        _ = try oneFromFriends.tabs.select(.chats) {}
+        try oneFromFriends.tabs.showWanted {}
+        _ = try oneFromFriends.tabs.select(nil) {}
+        check(oneFromFriends.log == ["chatrooms", "friends"], "one list from the friends pane: only the pane switches and comes back")
+
+        let failing = FakeKakao()
+        failing.pressFails = true
+        check(code { _ = try failing.tabs.select(.openChats) {} } == "LIST_UNAVAILABLE", "a list button that cannot be pressed is reported when picking")
+        check(code { try failing.tabs.showWanted {} } == nil && failing.presses.count == 2, "but reads go on with the list showing")
 
         let locked = FakeKakao()
         locked.pane = .unknown

@@ -49,7 +49,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 21);
+  assert.equal(COMMANDS.length, 22);
   assert.doesNotThrow(() => validateParams('getDiagnostics', undefined));
   const report = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: null, trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
   assert.deepEqual(ok('getDiagnostics', report).data, report);
@@ -59,6 +59,18 @@ test('params are required for room commands and forbidden for list commands', ()
   for (const kakaoPane of ['chatrooms', 'friends', 'more', 'unknown', null]) assert.deepEqual(ok('getDiagnostics', { ...report, kakaoPane }).data, { ...report, kakaoPane });
   bad('getDiagnostics', { ...report, kakaoPane: '친구' });
   bad('getDiagnostics', { ...report, kakaoPane: 1 });
+  const full = { ...report, kakaoPane: 'chatrooms', kakaoLists: 'single', listShape: 'ok' };
+  assert.deepEqual(ok('getDiagnostics', full).data, full);
+  for (const listShape of ['heading', 'tables', 'structure', null]) assert.deepEqual(ok('getDiagnostics', { ...full, listShape }).data, { ...full, listShape });
+  assert.deepEqual(ok('getDiagnostics', { ...full, kakaoLists: null }).data, { ...full, kakaoLists: null });
+  bad('getDiagnostics', { ...full, kakaoLists: 'both' });
+  bad('getDiagnostics', { ...full, listShape: '채팅 목록' });
+  bad('getDiagnostics', { ...full, listShape: 'x'.repeat(40) });
+  assert.doesNotThrow(() => validateParams('getChatLists', undefined));
+  assert.throws(() => validateParams('getChatLists', {}), { code: 'INVALID_REQUEST' });
+  for (const lists of ['split', 'single', null]) assert.deepEqual(ok('getChatLists', { lists }).data, { lists });
+  bad('getChatLists', { lists: 'chats' });
+  bad('getChatLists', { lists: 'single', tab: 'chats' });
   assert.doesNotThrow(() => validateParams('openAccessibilitySettings', undefined));
   assert.deepEqual(ok('openAccessibilitySettings', { opened: true }).data, { opened: true });
   assert.doesNotThrow(() => validateParams('claimHost', undefined));

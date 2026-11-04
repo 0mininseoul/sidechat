@@ -21,6 +21,12 @@ enum KakaoPane: String {
     case friends, chatrooms, more, unknown
 }
 
+// The chats pane's two shapes: the list split from open chats, with 채팅 and 오픈채팅 buttons, or one list with a 채팅
+// text over it when the user keeps open chats in it (KakaoTalk setting; measured 2026-11-04, spec 7.17).
+enum ChatLists: String {
+    case split, single
+}
+
 // One element straight under the list window: its role, identifier, description (or title) and, for text, its value.
 // Only compared with KakaoTalk's own words; nothing here leaves the host.
 struct PaneItem {
@@ -35,11 +41,19 @@ struct PaneItem {
 func kakaoPane(_ items: [PaneItem]) -> KakaoPane {
     let buttons = items.filter { $0.role == kAXButtonRole }
     for pane in [KakaoPane.friends, .chatrooms, .more] where buttons.filter({ $0.identifier == pane.rawValue }).count != 1 { return .unknown }
-    let named = { (label: String) in buttons.filter { $0.identifier.isEmpty && $0.label == label }.count }
     let heading = { (value: String) in items.filter { $0.role == kAXStaticTextRole && $0.value == value }.count }
-    let marks: [(KakaoPane, Bool)] = [(.chatrooms, named("채팅") == 1 && named("오픈채팅") == 1), (.friends, heading("친구") == 1), (.more, heading("더보기") == 1)]
+    let marks: [(KakaoPane, Bool)] = [(.chatrooms, chatLists(items) != nil), (.friends, heading("친구") == 1), (.more, heading("더보기") == 1)]
     let shown = marks.filter(\.1)
     return shown.count == 1 ? shown[0].0 : .unknown
+}
+
+// The chats pane's shape, or nil when the items are not exactly one of the two.
+func chatLists(_ items: [PaneItem]) -> ChatLists? {
+    let named = { (label: String) in items.filter { $0.role == kAXButtonRole && $0.identifier.isEmpty && $0.label == label }.count }
+    let heading = items.filter { $0.role == kAXStaticTextRole && $0.value == "채팅" }.count
+    if named("채팅") == 1, named("오픈채팅") == 1, heading == 0 { return .split }
+    if heading == 1, named("채팅") == 0, named("오픈채팅") == 0 { return .single }
+    return nil
 }
 
 // Where the list sits in its window and how many scroll areas the window has. Row counts change with every new room,
@@ -64,14 +78,16 @@ final class ChatTabs: @unchecked Sendable {
     private let userInKakao: () -> Bool
     private let settle: TimeInterval
     private let pane: () throws -> KakaoPane
+    private let lists: () throws -> ChatLists?
     private let pressPane: (KakaoPane) throws -> Void
     private let paneSettle: TimeInterval
 
     init(look: @escaping () throws -> (look: ListLook, rows: Int)?, press: @escaping (ChatTab) throws -> Void,
          userInKakao: @escaping () -> Bool, settle: TimeInterval = 0.8,
-         pane: @escaping () throws -> KakaoPane, pressPane: @escaping (KakaoPane) throws -> Void, paneSettle: TimeInterval = 1.5) {
+         pane: @escaping () throws -> KakaoPane, lists: @escaping () throws -> ChatLists?,
+         pressPane: @escaping (KakaoPane) throws -> Void, paneSettle: TimeInterval = 1.5) {
         self.look = look; self.press = press; self.userInKakao = userInKakao; self.settle = settle
-        self.pane = pane; self.pressPane = pressPane; self.paneSettle = paneSettle
+        self.pane = pane; self.lists = lists; self.pressPane = pressPane; self.paneSettle = paneSettle
     }
 
     // The list a layout belongs to, from what the presses so far have shown; nil before any press.
@@ -88,7 +104,15 @@ final class ChatTabs: @unchecked Sendable {
     var reported: ChatTab?? {
         lock.lock(); defer { lock.unlock() }
         guard wanted != nil else { return nil }
+        // One list holds both, so it is neither (spec 7.17).
+        guard (try? lists()) == .split else { return .some(nil) }
         return .some((try? look()).flatMap { $0.map { tab(for: $0.look) } } ?? nil)
+    }
+
+    // The chats pane's shape right now, for getChatLists; nil off the chats pane or when it cannot be told.
+    func listsNow() throws -> ChatLists? {
+        lock.lock(); defer { lock.unlock() }
+        return try lists()
     }
 
     // The panel picked `tab`, or let go with nil. `prepare` puts the list back at its top before any switch.
@@ -102,6 +126,7 @@ final class ChatTabs: @unchecked Sendable {
         } else {
             try putBack(prepare: prepare)
         }
+        guard try lists() == .split else { return nil }
         return try look().flatMap { self.tab(for: $0.look) }
     }
 
@@ -110,7 +135,8 @@ final class ChatTabs: @unchecked Sendable {
     func showWanted(prepare: () -> Void) throws {
         lock.lock(); defer { lock.unlock() }
         try showChatsPane()
-        try switchToWanted(prepare: prepare)
+        // List buttons that cannot be pressed leave the list showing; reads say which one it is.
+        do { try switchToWanted(prepare: prepare) } catch let error as HostError where error.code == HostError.list.code {}
     }
 
     // From the friends or more pane to the chats pane. The press's own result is not trusted: a busy KakaoTalk reports
@@ -129,7 +155,7 @@ final class ChatTabs: @unchecked Sendable {
     }
 
     private func switchToWanted(prepare: () -> Void) throws {
-        guard let wanted, !userInKakao(), let now = try look() else { return }
+        guard let wanted, !userInKakao(), try lists() == .split, let now = try look() else { return }
         if chosen == wanted, tab(for: now.look) == wanted { return }
         prepare()
         try pressAndLearn(wanted)
@@ -160,7 +186,7 @@ final class ChatTabs: @unchecked Sendable {
     // Only the list and pane Sidechat chose are switched back, the list first; ones the user picked themselves stay.
     private func putBack(prepare: () -> Void) throws {
         defer { wanted = nil; chosen = nil; original = nil; originalPane = nil }
-        if let original, let chosen, original != chosen, !userInKakao(), let now = try look(), tab(for: now.look) == chosen {
+        if let original, let chosen, original != chosen, !userInKakao(), try lists() == .split, let now = try look(), tab(for: now.look) == chosen {
             prepare()
             try press(original)
         }
@@ -184,15 +210,23 @@ extension ChatTabs {
     }
 
     static func paneNow() throws -> KakaoPane { try currentPane() }
+    static func chatListsNow() throws -> ChatLists? { try shownLists() }
 
-    private static func currentPane() throws -> KakaoPane {
-        kakaoPane(KakaoApp.children(try listWindow()).map { child in
+    private static func shownLists() throws -> ChatLists? {
+        let items = try paneItems()
+        return kakaoPane(items) == .chatrooms ? chatLists(items) : nil
+    }
+
+    private static func currentPane() throws -> KakaoPane { kakaoPane(try paneItems()) }
+
+    private static func paneItems() throws -> [PaneItem] {
+        KakaoApp.children(try listWindow()).map { child in
             let role = KakaoApp.role(child)
             let description = KakaoApp.string(child, kAXDescriptionAttribute) ?? ""
             return PaneItem(role: role, identifier: KakaoApp.string(child, kAXIdentifierAttribute) ?? "",
                             label: description.isEmpty ? KakaoApp.string(child, kAXTitleAttribute) ?? "" : description,
                             value: role == kAXStaticTextRole ? KakaoApp.string(child, kAXValueAttribute) ?? "" : "")
-        })
+        }
     }
 
     // The side bar button for a pane, pressed only when there is exactly one. Its result code is not checked (see
@@ -225,6 +259,7 @@ extension ChatTabs {
 
     static func live() -> ChatTabs {
         ChatTabs(look: { try currentLook() }, press: { try pressButton($0) }, userInKakao: { KakaoApp.isFrontmost },
-                 pane: { try currentPane() }, pressPane: { try pressPaneButton($0) })
+                 pane: { try currentPane() }, lists: { try shownLists() },
+                 pressPane: { try pressPaneButton($0) })
     }
 }

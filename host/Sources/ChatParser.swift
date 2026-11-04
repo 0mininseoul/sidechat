@@ -48,11 +48,13 @@ struct VisibleListNode: Sendable {
     let label: String
     let title: String
     let help: String
+    // Only a heading text straight under the window keeps its value, and only when it is a heading word.
+    let value: String
     let minimized: Bool?
     let children: [VisibleListNode]
-    init(role: String, identifier: String = "", label: String = "", title: String = "", help: String = "", minimized: Bool? = nil, children: [VisibleListNode] = []) {
+    init(role: String, identifier: String = "", label: String = "", title: String = "", help: String = "", value: String = "", minimized: Bool? = nil, children: [VisibleListNode] = []) {
         self.role = role; self.identifier = identifier; self.label = label; self.title = title
-        self.help = help; self.minimized = minimized; self.children = children
+        self.help = help; self.value = value; self.minimized = minimized; self.children = children
     }
 }
 enum VisibleListMode { case semantic, structural }
@@ -77,9 +79,19 @@ struct VisibleListSelection {
     let mode: VisibleListMode
     let path: [Int]
 }
+// Where the list check stopped, as a fixed word for the diagnostics: window, sidebar, heading, tables, path, container.
+struct ListShapeProblem: Error {
+    let reason: String
+}
+let listHeadingWords = ["채팅", "Chats"]
+
 func discoverVisibleList(_ window: VisibleListNode) throws -> VisibleListSelection {
+    do { return try visibleListShape(window) } catch is ListShapeProblem { throw HostError.list }
+}
+
+func visibleListShape(_ window: VisibleListNode) throws -> VisibleListSelection {
     guard window.role == "AXWindow", window.minimized == false,
-          ["KakaoTalk", "카카오톡"].contains(window.title) else { throw HostError.list }
+          ["KakaoTalk", "카카오톡"].contains(window.title) else { throw ListShapeProblem(reason: "window") }
     var semanticCandidates: [[Int]] = []
     var tablePaths: [[Int]] = []
     var semanticNavigation = false
@@ -107,21 +119,23 @@ func discoverVisibleList(_ window: VisibleListNode) throws -> VisibleListSelecti
     // KakaoTalk 26.9 observed root layout. Navigation identifiers alone do not
     // establish the current pane; require its separate direct content heading.
     for identifier in ["friends", "chatrooms", "more"] {
-        guard window.children.filter({ $0.role == "AXButton" && $0.identifier == identifier }).count == 1 else { throw HostError.list }
+        guard window.children.filter({ $0.role == "AXButton" && $0.identifier == identifier }).count == 1 else { throw ListShapeProblem(reason: "sidebar") }
     }
+    // The 채팅 button over a list split from open chats, or a 채팅 text over the one list (spec 7.17): exactly one.
     let headings = window.children.filter {
         $0.role == "AXButton" && $0.identifier.isEmpty &&
-        ["채팅", "Chats"].contains($0.label.isEmpty ? $0.title : $0.label) &&
-        ($0.title.isEmpty || ["채팅", "Chats"].contains($0.title))
-    }
-    guard headings.count == 1, tablePaths.count == 1, semanticCandidates.count <= 1 else { throw HostError.list }
+        listHeadingWords.contains($0.label.isEmpty ? $0.title : $0.label) &&
+        ($0.title.isEmpty || listHeadingWords.contains($0.title))
+    } + window.children.filter { $0.role == "AXStaticText" && listHeadingWords.contains($0.value) }
+    guard headings.count == 1 else { throw ListShapeProblem(reason: "heading") }
+    guard tablePaths.count == 1, semanticCandidates.count <= 1 else { throw ListShapeProblem(reason: "tables") }
     let path = tablePaths[0]
-    guard path.count == 2 else { throw HostError.list }
+    guard path.count == 2 else { throw ListShapeProblem(reason: "path") }
     let container = window.children[path[0]]
     guard container.role == "AXScrollArea", (1...2).contains(container.children.count),
           path[1] == 0, container.children[0].role == "AXTable",
           container.children.dropFirst().allSatisfy({ $0.role == "AXScrollBar" }),
-          semanticCandidates.allSatisfy({ $0 == path }) else { throw HostError.list }
+          semanticCandidates.allSatisfy({ $0 == path }) else { throw ListShapeProblem(reason: "container") }
     return VisibleListSelection(mode: .structural, path: path)
 }
 

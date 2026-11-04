@@ -60,7 +60,7 @@ final class KakaoVisibleReader {
         return number
     }
 
-    func locateList() throws -> (table: AXUIElement, mode: VisibleListMode) {
+    func locateList(shape: ((VisibleListNode) throws -> Void)? = nil) throws -> (table: AXUIElement, mode: VisibleListMode) {
         let application = try KakaoApp.locate()
         let app = KakaoApp.element(application)
         let window = try KakaoApp.listWindow(app)
@@ -73,6 +73,8 @@ final class KakaoVisibleReader {
             let identifier = try string(node, kAXIdentifierAttribute)
             let label = try string(node, kAXDescriptionAttribute)
             let title = try string(node, kAXTitleAttribute)
+            // A text straight under the window may be the list's heading (spec 7.17); any other value is dropped here.
+            let heading = role == "AXStaticText" && path.count == 1 ? (try? string(node, kAXValueAttribute)) ?? "" : ""
             if ["AXTable", "AXOutline", "AXList"].contains(role) {
                 tables[path] = node
                 // No table/list children are read during discovery, including
@@ -86,11 +88,28 @@ final class KakaoVisibleReader {
                 }
             }
             return VisibleListNode(role: role, identifier: identifier, label: label, title: title,
+                                   value: listHeadingWords.contains(heading) ? heading : "",
                                    minimized: path.isEmpty ? false : nil, children: children)
         }
-        let selection = try discoverVisibleList(inspect(window, path: []))
+        let node = try inspect(window, path: [])
+        if let shape { try shape(node) }
+        let selection = try discoverVisibleList(node)
         guard let table = tables[selection.path] else { throw HostError.list }
         return (table, selection.mode)
+    }
+
+    // Where the list check stops on KakaoTalk's window right now, for the diagnostics: ok, a fixed word, or nil when
+    // the window cannot be read at all.
+    static func shapeNow() -> String? {
+        var found: String?
+        do {
+            _ = try KakaoVisibleReader().locateList { window in
+                do { _ = try visibleListShape(window); found = "ok" } catch let problem as ListShapeProblem { found = problem.reason }
+            }
+        } catch let error as HostError where error.code == HostError.structure.code {
+            return "structure"
+        } catch {}
+        return found
     }
 
     // Also returns the row elements on screen, keyed by their place in the list, for openRoom.

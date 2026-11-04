@@ -22,7 +22,7 @@
 
 **Request:** `{ "version": 1, "id": "sidechat-1", "command": "...", "params": { ... } }`
 - `id` matches `[A-Za-z0-9_-]{1,64}`.
-- `params` is required for `getChatPage`, room commands, `setUsage` and `setChatTab`, and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper` and `claimHost`.
+- `params` is required for `getChatPage`, room commands, `setUsage` and `setChatTab`, and forbidden for `hello`, `getMockChats`, `getVisibleChats`, `openCaptureSettings`, `openAccessibilitySettings`, `getDiagnostics`, `getWallpaper`, `claimHost` and `getChatLists`.
 - Unknown keys, wrong types and out-of-range values return `REQUEST_INVALID`.
 - Unknown commands return `COMMAND_UNSUPPORTED`. So do known commands this build has not implemented yet.
 - No arbitrary script, selector, app ID or raw input is accepted.
@@ -40,6 +40,7 @@
 | `stagePhoto` | `{roomToken, format: jpeg \| png \| heic \| gif \| webp, base64}` |
 | `setUsage` | `{consent?: boolean, theme?: "glass" \| "terminal"}`; `{}` only reads |
 | `setChatTab` | `{tab: "chats" \| "openChats" \| null}`; `null` lets go of KakaoTalk's list |
+| `getChatLists` | none |
 | `sendPhotos` | `{roomToken, stageIds (1–10, unique), requestId}` |
 | `closeRoom` | `{roomToken, draft (0–10,000)}` |
 | `openCaptureSettings` | none. Sent only when the user asks; the host asks macOS to list it under Screen Recording and opens that settings page. It never touches KakaoTalk. |
@@ -69,6 +70,8 @@ All IDs and tokens use the request ID pattern.
 
 **Chat tabs (spec 7.15):** KakaoTalk's list window shows `채팅` or `오픈채팅`, chosen with two buttons above the list. `setChatTab` sets the list the panel wants and returns `{tab}`, the list showing afterwards (`null` when the host cannot tell). The two buttons look the same whichever list shows, so the host learns it by pressing: it presses the wanted list's button and watches for 0.8 s; a change in the list (rows, place in the window, number of scroll areas) means the other list was showing, no change means this one already was. It remembers each list's place in the window (the chats list sits lower, under a folder bar) and tells the lists apart by it afterwards. It presses only when exactly one button of each name is there, never while KakaoTalk is frontmost, and puts the list back at its top first. Before every `getVisibleChats`, `getChatPage` and `openRoom` it switches again if the user changed the list and has left KakaoTalk. `{tab: null}`, the end of the connection and the host's exit put the user's own list back, but only if the list is still the one the host chose and KakaoTalk is not frontmost. A press that brings KakaoTalk forward is `FOCUS_GUARD`.
 
+**One chat list (spec 7.17):** KakaoTalk can keep open chats in the chat list instead of a list of their own (a user setting). The chats pane then has no `채팅` / `오픈채팅` buttons; a `채팅` text heads the one list. The list check takes either heading, exactly one. `getChatLists` returns `{lists: "split" | "single" | null}`, the chats pane's shape without pressing anything (`null` off the chats pane or when the shape cannot be told). With one list the host presses no list button, `setChatTab` returns `{tab: null}`, reads carry `tab: null`, and letting go puts back only the pane. A list button that cannot be pressed no longer stops a read: the read goes on with the list showing (`setChatTab` itself still reports it). The extension asks `getChatLists` after connecting and when the panel shows again, and after reads while the shape is unknown or a split list's read carries `tab: null`; with one list it hides its toggle and sends no list pick.
+
 **KakaoTalk panes (spec 7.16):** the list window shows one of three panes, picked with side bar buttons whose identifiers are `friends`, `chatrooms` and `more`. They look the same whichever pane shows, so the host tells the pane by its contents: the `채팅` and `오픈채팅` buttons (chats pane), a `친구` heading (friends) or a `더보기` heading (more). Before every `getVisibleChats`, `getChatPage` and `openRoom`, and when `setChatTab` picks a list, a friends or more pane is switched to the chats pane by pressing `chatrooms`, whether or not the panel sent `setChatTab`. The press's result code is not trusted (a busy KakaoTalk reports a failed press that still switched); the host watches for the chats pane for 1.5 s. While KakaoTalk is frontmost it does not press and reads fail with `KAKAO_OTHER_PANE`, as they do when the pane does not change in time (`setChatTab` itself does not fail for this). Without exactly one button of each identifier, or when the pane cannot be told (a locked or logged-out KakaoTalk), nothing is pressed and reads fail as before with `LIST_UNAVAILABLE`. `{tab: null}`, the end of the connection and the host's exit put back the pane from before the host first switched, after the list, but only if the chats pane still shows and KakaoTalk is not frontmost.
 
 **Chat pages:** `getChatPage` scrolls KakaoTalk's list with its scroll bar and reads rows `offset` to `offset + limit`. Its data is list data plus `nextRow`, the row the next page starts from.
@@ -92,7 +95,7 @@ All IDs and tokens use the request ID pattern.
 | `getLinkPreview` | `{url, title \| null, description \| null, siteName \| null, image \| null}` |
 | `openCaptureSettings` | `{opened: true}` |
 | `openAccessibilitySettings` | `{opened: true}` |
-| `getDiagnostics` | `{hostVersion, macOS, kakaoVersion \| null, kakaoPane, trusted, captureAllowed, publicWindows, serverWindows}`. `kakaoPane` (from 0.1.5; older hosts leave it out) is `chatrooms`, `friends`, `more`, `unknown` or `null` when the window cannot be read. Never a title, a name or a message. |
+| `getDiagnostics` | `{hostVersion, macOS, kakaoVersion \| null, kakaoPane, kakaoLists, listShape, trusted, captureAllowed, publicWindows, serverWindows}`. `kakaoPane` (from 0.1.5; older hosts leave it out) is `chatrooms`, `friends`, `more`, `unknown` or `null` when the window cannot be read. `kakaoLists` and `listShape` (from 0.1.6) are the chats pane's shape (`split`, `single` or `null`) and where the list check stops: `ok`, `window`, `sidebar`, `heading`, `tables`, `path`, `container`, `structure`, or `null` when the window cannot be read. Never a title, a name or a message. |
 | `getWallpaper` | `{mime: "image/jpeg", base64, width, height}` (the current desktop picture, at most 480 px on its long side) |
 | `sendMessage` | `{status: "sent" \| "unconfirmed" \| "draftChanged", draft}`; `draft` is non-null only when the status is `draftChanged` |
 | `stagePhoto` | `{stageId}` |
