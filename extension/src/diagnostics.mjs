@@ -4,6 +4,7 @@ const known = value => value ?? UNKNOWN;
 const onOff = value => (value === undefined ? UNKNOWN : value ? '켜짐' : '꺼짐');
 
 const TAB_NAMES = { chats: '채팅', openChats: '오픈채팅' };
+const PANE_NAMES = { chatrooms: '채팅', friends: '친구', more: '더보기', unknown: '알 수 없음' };
 
 // Photo results as counts and host codes, so a report can tell a slow KakaoTalk from a capture that cannot work.
 function photoLine(photos) {
@@ -22,6 +23,7 @@ export function diagnosticText({ extensionVersion, theme, tab = 'chats', connect
     `보조 프로그램: ${known(host?.hostVersion)}`,
     `macOS: ${known(host?.macOS)}`,
     `카카오톡: ${known(host?.kakaoVersion)}`,
+    `카카오톡 탭: ${PANE_NAMES[host?.kakaoPane] ?? UNKNOWN}`,
     `연결: ${connection}`,
     `테마: ${theme}`,
     `목록: ${TAB_NAMES[tab] ?? UNKNOWN}`,

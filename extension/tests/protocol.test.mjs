@@ -56,6 +56,9 @@ test('params are required for room commands and forbidden for list commands', ()
   bad('getDiagnostics', { ...report, title: '합성' });
   bad('getDiagnostics', { ...report, kakaoVersion: 3 });
   bad('getDiagnostics', { ...report, publicWindows: '0' });
+  for (const kakaoPane of ['chatrooms', 'friends', 'more', 'unknown', null]) assert.deepEqual(ok('getDiagnostics', { ...report, kakaoPane }).data, { ...report, kakaoPane });
+  bad('getDiagnostics', { ...report, kakaoPane: '친구' });
+  bad('getDiagnostics', { ...report, kakaoPane: 1 });
   assert.doesNotThrow(() => validateParams('openAccessibilitySettings', undefined));
   assert.deepEqual(ok('openAccessibilitySettings', { opened: true }).data, { opened: true });
   assert.doesNotThrow(() => validateParams('claimHost', undefined));

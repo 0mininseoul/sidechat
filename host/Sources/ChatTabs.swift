@@ -13,6 +13,35 @@ enum ChatTab: String, CaseIterable {
     var other: ChatTab { self == .chats ? .openChats : .chats }
 }
 
+// KakaoTalk's list window shows one of three panes, picked with the side bar's buttons (identifiers friends,
+// chatrooms, more). The buttons look the same whichever pane shows, so the pane is told by its contents: the chats pane
+// has the 채팅 and 오픈채팅 buttons, the others a heading of their own (measured 2026-11-04). Only the chats pane has the
+// chat list, and KakaoTalk opens on the friends pane, so reads switch to the chats pane first (spec 7.16).
+enum KakaoPane: String {
+    case friends, chatrooms, more, unknown
+}
+
+// One element straight under the list window: its role, identifier, description (or title) and, for text, its value.
+// Only compared with KakaoTalk's own words; nothing here leaves the host.
+struct PaneItem {
+    let role: String
+    let identifier: String
+    let label: String
+    let value: String
+}
+
+// The pane showing, or unknown when the side bar is not exactly one of each button (a locked or logged-out KakaoTalk)
+// or when not exactly one pane's marks are there.
+func kakaoPane(_ items: [PaneItem]) -> KakaoPane {
+    let buttons = items.filter { $0.role == kAXButtonRole }
+    for pane in [KakaoPane.friends, .chatrooms, .more] where buttons.filter({ $0.identifier == pane.rawValue }).count != 1 { return .unknown }
+    let named = { (label: String) in buttons.filter { $0.identifier.isEmpty && $0.label == label }.count }
+    let heading = { (value: String) in items.filter { $0.role == kAXStaticTextRole && $0.value == value }.count }
+    let marks: [(KakaoPane, Bool)] = [(.chatrooms, named("채팅") == 1 && named("오픈채팅") == 1), (.friends, heading("친구") == 1), (.more, heading("더보기") == 1)]
+    let shown = marks.filter(\.1)
+    return shown.count == 1 ? shown[0].0 : .unknown
+}
+
 // Where the list sits in its window and how many scroll areas the window has. Row counts change with every new room,
 // so they only show that a press did something.
 struct ListLook: Equatable {
@@ -28,14 +57,21 @@ final class ChatTabs: @unchecked Sendable {
     private var original: ChatTab?
     private var chosen: ChatTab?
     private var looks: [ChatTab: ListLook] = [:]
+    // The user's pane from before Sidechat first switched to the chats pane; nil while Sidechat has not switched it.
+    private var originalPane: KakaoPane?
     private let look: () throws -> (look: ListLook, rows: Int)?
     private let press: (ChatTab) throws -> Void
     private let userInKakao: () -> Bool
     private let settle: TimeInterval
+    private let pane: () throws -> KakaoPane
+    private let pressPane: (KakaoPane) throws -> Void
+    private let paneSettle: TimeInterval
 
     init(look: @escaping () throws -> (look: ListLook, rows: Int)?, press: @escaping (ChatTab) throws -> Void,
-         userInKakao: @escaping () -> Bool, settle: TimeInterval = 0.8) {
+         userInKakao: @escaping () -> Bool, settle: TimeInterval = 0.8,
+         pane: @escaping () throws -> KakaoPane, pressPane: @escaping (KakaoPane) throws -> Void, paneSettle: TimeInterval = 1.5) {
         self.look = look; self.press = press; self.userInKakao = userInKakao; self.settle = settle
+        self.pane = pane; self.pressPane = pressPane; self.paneSettle = paneSettle
     }
 
     // The list a layout belongs to, from what the presses so far have shown; nil before any press.
@@ -60,6 +96,8 @@ final class ChatTabs: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let tab {
             wanted = tab
+            // A pane that cannot be switched yet is not the panel's error: its reads say why.
+            try? showChatsPane()
             try switchToWanted(prepare: prepare)
         } else {
             try putBack(prepare: prepare)
@@ -67,10 +105,27 @@ final class ChatTabs: @unchecked Sendable {
         return try look().flatMap { self.tab(for: $0.look) }
     }
 
-    // Before every list read, so the panel reads its own list once the user has left KakaoTalk.
+    // Before every list read, so the panel reads its own list once the user has left KakaoTalk. The chats pane comes
+    // first, whether or not a panel picked a list.
     func showWanted(prepare: () -> Void) throws {
         lock.lock(); defer { lock.unlock() }
+        try showChatsPane()
         try switchToWanted(prepare: prepare)
+    }
+
+    // From the friends or more pane to the chats pane. The press's own result is not trusted: a busy KakaoTalk reports
+    // a failed press that still switched (measured 2026-11-04), so the pane is watched instead.
+    private func showChatsPane() throws {
+        let before = try pane()
+        guard before == .friends || before == .more else { return }
+        guard !userInKakao() else { throw HostError.otherPane }
+        try pressPane(.chatrooms)
+        let deadline = Date().addingTimeInterval(paneSettle)
+        while try pane() != .chatrooms {
+            guard Date() < deadline else { throw HostError.otherPane }
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+        if originalPane == nil { originalPane = before }
     }
 
     private func switchToWanted(prepare: () -> Void) throws {
@@ -102,12 +157,16 @@ final class ChatTabs: @unchecked Sendable {
         chosen = tab
     }
 
-    // Only the list Sidechat chose is switched back; one the user picked themselves stays.
+    // Only the list and pane Sidechat chose are switched back, the list first; ones the user picked themselves stay.
     private func putBack(prepare: () -> Void) throws {
-        defer { wanted = nil; chosen = nil; original = nil }
-        guard let original, let chosen, original != chosen, !userInKakao(), let now = try look(), tab(for: now.look) == chosen else { return }
+        defer { wanted = nil; chosen = nil; original = nil; originalPane = nil }
+        if let original, let chosen, original != chosen, !userInKakao(), let now = try look(), tab(for: now.look) == chosen {
+            prepare()
+            try press(original)
+        }
+        guard let originalPane, !userInKakao(), try pane() == .chatrooms else { return }
         prepare()
-        try press(original)
+        try pressPane(originalPane)
     }
 }
 
@@ -122,6 +181,30 @@ extension ChatTabs {
         var rows: CFIndex = 0
         guard AXUIElementGetAttributeValueCount(table, kAXRowsAttribute as CFString, &rows) == .success else { return nil }
         return (ListLook(top: Int((frame.minY - windowFrame.minY).rounded()), areas: areas.count), rows)
+    }
+
+    static func paneNow() throws -> KakaoPane { try currentPane() }
+
+    private static func currentPane() throws -> KakaoPane {
+        kakaoPane(KakaoApp.children(try listWindow()).map { child in
+            let role = KakaoApp.role(child)
+            let description = KakaoApp.string(child, kAXDescriptionAttribute) ?? ""
+            return PaneItem(role: role, identifier: KakaoApp.string(child, kAXIdentifierAttribute) ?? "",
+                            label: description.isEmpty ? KakaoApp.string(child, kAXTitleAttribute) ?? "" : description,
+                            value: role == kAXStaticTextRole ? KakaoApp.string(child, kAXValueAttribute) ?? "" : "")
+        })
+    }
+
+    // The side bar button for a pane, pressed only when there is exactly one. Its result code is not checked (see
+    // showChatsPane); a press that brought KakaoTalk forward stops here.
+    private static func pressPaneButton(_ pane: KakaoPane) throws {
+        let buttons = KakaoApp.children(try listWindow()).filter {
+            KakaoApp.role($0) == kAXButtonRole && KakaoApp.string($0, kAXIdentifierAttribute) == pane.rawValue
+        }
+        guard pane != .unknown, buttons.count == 1 else { throw HostError.list }
+        try FocusGuard(kakaoInFront: { KakaoApp.isFrontmost }).run {
+            _ = AXUIElementPerformAction(buttons[0], kAXPressAction as CFString)
+        }
     }
 
     // Exactly one button of each name straight under the list window, or nothing is pressed.
@@ -141,6 +224,7 @@ extension ChatTabs {
     }
 
     static func live() -> ChatTabs {
-        ChatTabs(look: { try currentLook() }, press: { try pressButton($0) }, userInKakao: { KakaoApp.isFrontmost })
+        ChatTabs(look: { try currentLook() }, press: { try pressButton($0) }, userInKakao: { KakaoApp.isFrontmost },
+                 pane: { try currentPane() }, pressPane: { try pressPaneButton($0) })
     }
 }

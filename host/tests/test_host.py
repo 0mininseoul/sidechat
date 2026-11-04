@@ -64,8 +64,8 @@ class HostTests(unittest.TestCase):
     def test_diagnostics_carry_only_versions_states_and_counts(self):
         messages, _ = self.run_host(frame(self.request(command='getDiagnostics')))
         data = messages[0]['data']
-        self.assertEqual(set(data), {'hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'})
-        self.assertEqual((data['hostVersion'], data['kakaoVersion'], data['trusted'], data['captureAllowed'], data['publicWindows'], data['serverWindows']), ('9.8.7', None, False, False, 0, 0))
+        self.assertEqual(set(data), {'hostVersion', 'macOS', 'kakaoVersion', 'kakaoPane', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'})
+        self.assertEqual((data['hostVersion'], data['kakaoVersion'], data['kakaoPane'], data['trusted'], data['captureAllowed'], data['publicWindows'], data['serverWindows']), ('9.8.7', None, None, False, False, 0, 0))
         self.assertRegex(data['macOS'], r'^\d+\.\d+\.\d+$')
 
     def test_accessibility_request_stays_out_of_the_system_in_tests(self):

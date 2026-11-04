@@ -47,6 +47,11 @@ test('a hidden chat list names both ways out, and full screen does not offer the
   assert.doesNotMatch(errorHelp('KAKAO_FULL_SCREEN').text, /데스크탑/);
 });
 
+test('KakaoTalk on another pane says Sidechat switches once the user leaves KakaoTalk', () => {
+  assert.match(errorHelp('KAKAO_OTHER_PANE').text, /채팅 탭/);
+  assert.equal(errorHelp('KAKAO_OTHER_PANE').action, null);
+});
+
 test('a photo that failed says why in a sentence of its own', () => {
   const plain = photoErrorText('NOT_A_CODE');
   assert.ok(captureCodes.length >= 5);

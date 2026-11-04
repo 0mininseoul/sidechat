@@ -90,6 +90,7 @@ struct HostError: Error {
     static let fullScreen = HostError(code: "KAKAO_FULL_SCREEN", message: "The front window is full screen; KakaoTalk windows on other spaces cannot be read.")
     static let window = HostError(code: "WINDOW_UNAVAILABLE", message: "KakaoTalk main chat-list window is unavailable.")
     static let list = HostError(code: "LIST_UNAVAILABLE", message: "A supported visible chat list could not be identified.")
+    static let otherPane = HostError(code: "KAKAO_OTHER_PANE", message: "KakaoTalk shows its friends or more pane and the user is in KakaoTalk.")
     static let structure = HostError(code: "STRUCTURE_UNEXPECTED", message: "Visible chat-list structure is unsupported.")
     static let axTimeout = HostError(code: "AX_TIMEOUT", message: "Accessibility read exceeded its limit.")
 }

@@ -18,6 +18,7 @@ const MESSAGE_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file', 'sy
 const PHOTO_FORMATS = new Set(['jpeg', 'png', 'heic', 'gif', 'webp']);
 const THEMES = new Set(['glass', 'terminal']);
 const TABS = new Set(['chats', 'openChats']);
+const PANES = new Set(['chatrooms', 'friends', 'more', 'unknown']);
 const isTab = (value, nullable = true) => (nullable && value === null) || TABS.has(value);
 const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MIN_HOST_VERSION = '0.1.2';
@@ -135,7 +136,9 @@ const DATA = {
   openCaptureSettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
   claimHost: d => objectWithKeys(d, ['claimed']) && d.claimed === true,
   openAccessibilitySettings: d => objectWithKeys(d, ['opened']) && d.opened === true,
-  getDiagnostics: d => objectWithKeys(d, ['hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows'])
+  // kakaoPane came with 0.1.5 hosts; older ones leave it out.
+  getDiagnostics: d => objectWithKeys(d, ['hostVersion', 'macOS', 'kakaoVersion', 'trusted', 'captureAllowed', 'publicWindows', 'serverWindows', ...(d !== null && typeof d === 'object' && Object.hasOwn(d, 'kakaoPane') ? ['kakaoPane'] : [])])
+    && (!Object.hasOwn(d, 'kakaoPane') || d.kakaoPane === null || PANES.has(d.kakaoPane))
     && boundedText(d.hostVersion, 32) && boundedText(d.macOS, 32) && boundedText(d.kakaoVersion, 32, true) && typeof d.trusted === 'boolean'
     && typeof d.captureAllowed === 'boolean' && isCount(d.publicWindows, false) && isCount(d.serverWindows, false),
   getWallpaper: isImage,
