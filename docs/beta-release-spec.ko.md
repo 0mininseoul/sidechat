@@ -217,7 +217,7 @@ Aside용 개인 시험판은 나와의 채팅과 허용된 방 하나에서 동�
 
 ## 의존
 
-- 공증 자격 증명(있음, `ping-notary`), 호스팅(Vercel, `sidechat.youngmin.app` 연결 끝남), 사용량용 Google 스프레드시트(있음, Apps Script 배포 남음).
+- 공증 자격 증명(있음, `ping-notary`), 호스팅(Vercel, `sidechat.youngmin.app` 연결 끝남), 사용량용 Google 스프레드시트(있음, Apps Script 배포함. 2026-11-04 버전 2로 받은 시각을 KST 글자로 남김).
 - Chrome 웹 스토어 개발자 등록(사용자가 직접 결제한다).
 - 실제 사용자 5명.
 
