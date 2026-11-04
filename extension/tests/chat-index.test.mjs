@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, findRooms, mergeTop, titleRows } from '../src/chat-index.mjs';
+import { PAGE_ROOMS, appendPage, findRooms, mergeTop, titleRows } from '../src/chat-index.mjs';
+import { MAX_PAGE_ROOMS } from '../src/protocol.mjs';
 
 const room = (title, row = 0, more = {}) => ({ id: `visible-s-${row}`, title, preview: null, time: null, unreadCount: 0, isSelf: false, ...more });
 const rooms = (...titles) => titles.map((title, row) => room(title, row));
 const titles = chats => chats.map(chat => chat.title);
 const ids = chats => chats.map(chat => chat.id);
 
-test('the first read asks for 16 rooms and later pages for 20', () => {
-  assert.equal(FIRST_PAGE_ROOMS, 16);
-  assert.equal(PAGE_ROOMS, 20);
+test('the list is read 30 rooms at a time, in requests the protocol allows', () => {
+  assert.equal(PAGE_ROOMS, 30);
+  assert.equal(MAX_PAGE_ROOMS, 20);
 });
 
 test('a live read keeps every synced room and moves the changed ones to the top', () => {

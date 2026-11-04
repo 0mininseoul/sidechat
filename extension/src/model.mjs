@@ -1,5 +1,5 @@
-import { FIRST_PAGE_ROOMS, PAGE_ROOMS, appendPage, mergeTop } from './chat-index.mjs';
-import { BridgeError, versionProblem } from './protocol.mjs';
+import { PAGE_ROOMS, appendPage, mergeTop } from './chat-index.mjs';
+import { BridgeError, MAX_PAGE_ROOMS, versionProblem } from './protocol.mjs';
 
 const PAGE_GAP_MS = 30;
 // KakaoTalk's two lists, picked with the buttons over its chat list.
@@ -21,12 +21,14 @@ export class SidechatModel {
   #liveTimer = null;
   #active = true;
   #nextRow = 0;
+  // How far down the list the panel wants rooms: a page to start with, more as the reader nears the end, all for a search.
+  #wanted = PAGE_ROOMS;
   #syncHeld = false;
   #slowRead = false;
   // The other tab's list, kept while it is not showing so switching back is instant.
   #stash = new Map();
   // lists: KakaoTalk keeps open chats in a list of their own ('split'), in the one chat list ('single'), or not known yet.
-  #state = { source: 'kakao-visible', tab: 'chats', lists: null, chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false };
+  #state = { source: 'kakao-visible', tab: 'chats', lists: null, chats: [], selectedId: null, connection: 'offline', listOrigin: null, observedAt: null, loading: false, error: null, capabilities: [], rowCount: null, synced: false, paging: false };
   // The list the person picked; with one list it waits for KakaoTalk to split them again.
   #pickedTab = 'chats';
 
@@ -56,8 +58,9 @@ export class SidechatModel {
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { if (!this.#disposed) for (const listener of this.#listeners) listener(this.state); }
   #clear() {
-    Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null, rowCount: null, synced: false });
+    Object.assign(this.#state, { chats: [], selectedId: null, observedAt: null, listOrigin: null, loading: false, error: null, rowCount: null, synced: false, paging: false });
     this.#nextRow = 0;
+    this.#wanted = PAGE_ROOMS;
     this.#slowRead = false;
     this.#stash.clear();
   }
@@ -79,6 +82,7 @@ export class SidechatModel {
     const generation = ++this.#generation;
     this.#stopLive();
     this.#nextRow = kept.nextRow;
+    this.#wanted = Math.max(PAGE_ROOMS, kept.nextRow);
     this.#slowRead = false;
     Object.assign(this.#state, { tab, chats: kept.chats, rowCount: kept.rowCount, synced: kept.synced, observedAt: kept.observedAt, error: null, selectedId: kept.chats[0]?.id ?? null });
     this.#emit();
@@ -108,6 +112,7 @@ export class SidechatModel {
     if (lists === 'single') this.#state.tab = 'chats';
     else if (was === 'single' && this.#pickedTab !== this.#state.tab) {
       this.#nextRow = 0;
+      this.#wanted = PAGE_ROOMS;
       Object.assign(this.#state, { tab: this.#pickedTab, chats: [], rowCount: null, synced: false, observedAt: null, selectedId: null });
     }
     this.#emit();
@@ -174,14 +179,29 @@ export class SidechatModel {
   }
 
   #syncsFullList() { return this.#state.source === 'kakao-visible' && this.#state.capabilities.includes('getChatPage'); }
-  #pageDue() { return this.#syncsFullList() && !this.#state.synced && !this.#syncHeld; }
+  #pageDue() { return this.#syncsFullList() && !this.#state.synced && !this.#syncHeld && this.#nextRow < this.#wanted; }
+
+  // The list asks for the next rooms when the reader comes near its end (spec 7.20).
+  loadMore() { this.#want(this.#nextRow + PAGE_ROOMS); }
+
+  // A search, or a room whose window is open under a name others may share, needs the rest of the list.
+  loadAll() { this.#want(Infinity); }
+
+  #want(rows) {
+    if (this.#disposed || !this.#syncsFullList() || this.#state.synced || rows <= this.#wanted) return;
+    this.#wanted = rows;
+    this.#state.paging = this.#pageDue();
+    this.#emit();
+    // A read under way schedules the next page itself when it ends.
+    if (this.#liveTimer !== null && this.#pageDue()) this.#scheduleLive(0);
+  }
 
   async #read(command, generation) {
     const offset = this.#pageDue() ? this.#nextRow : null;
     let delay = this.#liveInterval;
     try {
       const data = offset === null ? await this.#bridge.request(command)
-        : await this.#bridge.request('getChatPage', { offset, limit: offset ? PAGE_ROOMS : FIRST_PAGE_ROOMS });
+        : await this.#bridge.request('getChatPage', { offset, limit: Math.min(MAX_PAGE_ROOMS, this.#wanted - offset) });
       if (this.#disposed || generation !== this.#generation || data.source !== this.#state.source) return;
       // Someone in KakaoTalk is looking at the other tab; the list waits until they leave it.
       if (typeof data.tab === 'string' && data.tab !== this.#state.tab) {
@@ -189,17 +209,17 @@ export class SidechatModel {
         return;
       }
       let chats = data.chats;
-      if (offset !== null && data.nextRow > offset) {
+      const paged = offset !== null && data.nextRow > offset;
+      if (paged) {
         chats = offset ? appendPage(this.#state.chats, data.chats) : mergeTop([], data.chats);
         this.#nextRow = data.nextRow;
-        delay = PAGE_GAP_MS;
       } else if (this.#syncsFullList()) chats = this.#withTopRows(data);
-      if (offset !== null && data.nextRow >= data.rowCount) {
-        this.#state.synced = true;
-        delay = this.#liveInterval;
-      }
+      if (offset !== null && data.nextRow >= data.rowCount) this.#state.synced = true;
+      // Pages follow each other quickly while more are wanted. Once they stop, the top is read at once: the host scrolls
+      // KakaoTalk's list back up before it reads the top, so the list is back where the user left it.
+      if (paged) delay = this.#pageDue() ? PAGE_GAP_MS : 0;
       this.#slowRead = false;
-      Object.assign(this.#state, { chats, selectedId: this.#selectionIn(chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null, rowCount: data.rowCount ?? null });
+      Object.assign(this.#state, { chats, selectedId: this.#selectionIn(chats), listOrigin: 'host', observedAt: data.observedAt, loading: false, error: null, rowCount: data.rowCount ?? null, paging: this.#pageDue() });
       this.#emit();
       // A read may have just brought KakaoTalk to its chats pane, and a list the host cannot name may be one list now.
       if (this.#asksLists() && (this.#state.lists === null || (this.#state.lists === 'split' && data.tab === null))) void this.#learnLists(generation);

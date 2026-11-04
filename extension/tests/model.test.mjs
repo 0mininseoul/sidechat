@@ -333,28 +333,91 @@ async function step({ port, timers }, answer) {
   return request;
 }
 
-test('the first read takes 16 rooms and the rest follow 20 at a time, each shown at once', async () => {
+test('the first page is 30 rooms in two requests of at most 20, then KakaoTalk is put back at once', async () => {
   const context = await connectSync();
-  const first = await step(context, id => rows(id, names('가', 16), { rowCount: 40, nextRow: 16 }));
+  const first = await step(context, id => rows(id, names('가', 20), { rowCount: 100, nextRow: 20 }));
   assert.equal(first.command, 'getChatPage');
-  assert.deepEqual(first.params, { offset: 0, limit: 16 });
-  assert.equal(context.model.state.chats.length, 16);
+  assert.deepEqual(first.params, { offset: 0, limit: 20 });
+  assert.equal(context.model.state.chats.length, 20, 'the first rooms show at once');
+  assert.ok(context.timers.delays()[0] < 200);
+  const second = await step(context, id => rows(id, names('나', 10), { firstRow: 20, rowCount: 100, nextRow: 30 }));
+  assert.deepEqual(second.params, { offset: 20, limit: 10 });
+  assert.equal(context.model.state.chats.length, 30);
   assert.equal(context.model.state.synced, false);
-  assert.equal(context.model.state.rowCount, 40);
-  const second = await step(context, id => rows(id, names('나', 20), { firstRow: 16, rowCount: 40, nextRow: 36 }));
-  assert.deepEqual(second.params, { offset: 16, limit: 20 });
-  assert.equal(context.model.state.chats.length, 36);
-  const last = await step(context, id => rows(id, names('다', 4), { firstRow: 36, rowCount: 40, nextRow: 40 }));
-  assert.deepEqual(last.params, { offset: 36, limit: 20 });
-  assert.equal(context.model.state.chats.length, 40);
-  assert.equal(context.model.state.synced, true);
+  assert.equal(context.model.state.paging, false);
+  assert.equal(context.model.state.rowCount, 100);
+  assert.deepEqual(context.timers.delays(), [0], 'a read of the top follows at once so the host scrolls KakaoTalk back up');
+  const top = await step(context, id => rows(id, names('가', 15), { rowCount: 100 }));
+  assert.equal(top.command, 'getVisibleChats');
+  assert.equal(context.model.state.chats.length, 30);
+  assert.deepEqual(context.timers.delays(), [2000]);
+  await step(context, id => rows(id, names('가', 15), { rowCount: 100 }));
+  assert.equal(commands(context.port).filter(command => command === 'getChatPage').length, 2, 'nothing more is read until asked');
 });
 
-test('pages follow each other quickly and live reads return to the normal interval', async () => {
+async function firstPage(context, rowCount = 100) {
+  await step(context, id => rows(id, names('가', 20), { rowCount, nextRow: 20 }));
+  await step(context, id => rows(id, names('나', 10), { firstRow: 20, rowCount, nextRow: 30 }));
+  await step(context, id => rows(id, names('가', 15), { rowCount }));
+}
+
+test('coming near the end of the list asks for the next 30 rooms once', async () => {
+  const context = await connectSync();
+  await firstPage(context);
+  context.model.loadMore();
+  context.model.loadMore();
+  assert.equal(context.model.state.paging, true);
+  assert.deepEqual(context.timers.delays(), [0]);
+  const next = await step(context, id => rows(id, names('다', 20), { firstRow: 30, rowCount: 100, nextRow: 50 }));
+  assert.deepEqual(next.params, { offset: 30, limit: 20 });
+  const rest = await step(context, id => rows(id, names('라', 10), { firstRow: 50, rowCount: 100, nextRow: 60 }));
+  assert.deepEqual(rest.params, { offset: 50, limit: 10 });
+  assert.equal(context.model.state.chats.length, 60);
+  assert.equal(context.model.state.paging, false);
+  const top = await step(context, id => rows(id, names('가', 15), { rowCount: 100 }));
+  assert.equal(top.command, 'getVisibleChats');
+});
+
+test('asking for more while the first page is on its way asks for nothing beyond it', async () => {
+  const context = await connectSync();
+  context.timers.fire();
+  await settle();
+  context.model.loadMore();
+  assert.deepEqual(context.timers.delays(), [], 'no second read starts beside the one under way');
+  context.port.receive(rows(context.port.sent.at(-1).id, names('가', 20), { rowCount: 100, nextRow: 20 }));
+  await settle();
+  await step(context, id => rows(id, names('나', 10), { firstRow: 20, rowCount: 100, nextRow: 30 }));
+  const top = await step(context, id => rows(id, names('가', 15), { rowCount: 100 }));
+  assert.equal(top.command, 'getVisibleChats');
+});
+
+test('reading the whole list goes page after page, then puts KakaoTalk back once', async () => {
+  const context = await connectSync();
+  await firstPage(context, 75);
+  context.model.loadAll();
+  assert.equal(context.model.state.paging, true);
+  const second = await step(context, id => rows(id, names('다', 20), { firstRow: 30, rowCount: 75, nextRow: 50 }));
+  assert.deepEqual(second.params, { offset: 30, limit: 20 });
+  assert.ok(context.timers.delays()[0] < 200, 'the next request follows quickly');
+  await step(context, id => rows(id, names('라', 20), { firstRow: 50, rowCount: 75, nextRow: 70 }));
+  const last = await step(context, id => rows(id, names('마', 5), { firstRow: 70, rowCount: 75, nextRow: 75 }));
+  assert.deepEqual(last.params, { offset: 70, limit: 20 });
+  assert.equal(context.model.state.synced, true);
+  assert.equal(context.model.state.chats.length, 75);
+  assert.deepEqual(context.timers.delays(), [0]);
+  const top = await step(context, id => rows(id, names('가', 15), { rowCount: 75 }));
+  assert.equal(top.command, 'getVisibleChats');
+  context.model.loadMore();
+  assert.deepEqual(context.timers.delays(), [2000], 'a whole list needs no more pages');
+});
+
+test('pages follow each other quickly, the top is read once at the end, then live reads return to the normal interval', async () => {
   const context = await connectSync();
   await step(context, id => rows(id, names('가', 16), { rowCount: 20, nextRow: 16 }));
   assert.ok(context.timers.delays()[0] < 200);
   await step(context, id => rows(id, names('나', 4), { firstRow: 16, rowCount: 20, nextRow: 20 }));
+  assert.deepEqual(context.timers.delays(), [0]);
+  await step(context, id => rows(id, names('가', 16), { rowCount: 20 }));
   assert.deepEqual(context.timers.delays(), [2000]);
 });
 
@@ -380,7 +443,7 @@ test('a page that could not scroll shows the rows on screen and tries again at t
   assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나']);
   assert.deepEqual(context.timers.delays(), [2000]);
   const retry = await step(context, id => rows(id, ['가', '나', '다'], { rowCount: 40, nextRow: 3 }));
-  assert.deepEqual(retry.params, { offset: 0, limit: 16 });
+  assert.deepEqual(retry.params, { offset: 0, limit: 20 });
   assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['가', '나', '다']);
 });
 
@@ -430,7 +493,7 @@ test('one slow read shows no error and the list arrives with the next read', asy
   assert.equal(context.model.state.connection, 'connected');
   assert.deepEqual(context.timers.delays(), [2000]);
   const retry = await step(context, id => rows(id, ['가'], { rowCount: 2, nextRow: 1 }));
-  assert.deepEqual(retry.params, { offset: 0, limit: 16 });
+  assert.deepEqual(retry.params, { offset: 0, limit: 20 });
   assert.equal(context.model.state.chats.length, 1);
   assert.equal(context.model.state.error, null);
 });
@@ -525,7 +588,7 @@ test('refresh starts the sync again from the top', async () => {
   const refreshing = context.model.refresh();
   await settle();
   const request = context.port.sent.at(-1);
-  assert.deepEqual(request.params, { offset: 0, limit: 16 });
+  assert.deepEqual(request.params, { offset: 0, limit: 20 });
   context.port.receive(rows(request.id, ['나'], { rowCount: 1, nextRow: 1 }));
   await refreshing;
   assert.deepEqual(context.model.state.chats.map(chat => chat.title), ['나']);
@@ -677,7 +740,7 @@ test('switching tabs asks the host to switch and keeps each tab\'s list for comi
   await switching;
   assert.deepEqual(timers.delays(), [0]);
   timers.fire();
-  assert.deepEqual(lastSent(port).params, { offset: 0, limit: 16 }, 'the other tab is read from its start');
+  assert.deepEqual(lastSent(port).params, { offset: 0, limit: 20 }, 'the other tab is read from its start');
   port.receive(tabbed(lastSent(port).id, ['오픈'], 'openChats', { rowCount: 1, nextRow: 1 }));
   await settle();
   assert.deepEqual(model.state.chats.map(chat => chat.title), ['오픈']);

@@ -102,7 +102,11 @@ function openChat(chat, ready) {
   const draft = keptChat?.title === chat.title && keptChat.isSelf === chat.isSelf ? keptChat.draft : chat.draft;
   keptChat = null;
   const { chats, synced } = model.state;
-  return room.open({ ...chat, draft, titleRows: titleRows(chats, chat.title, synced) }, ready);
+  return room.open({ ...chat, draft, titleRows: titleRows(chats, chat.title, synced) }, ready).then(result => {
+    // KakaoTalk already has a window with this name open; only the whole list can tell whether the name is unique.
+    if (room.state.error === 'ROOM_LIST_PENDING') model.loadAll();
+    return result;
+  });
 }
 
 async function connect() {
@@ -127,7 +131,8 @@ function renderListView(state) {
   // off in the Sidechat app, not here (2026-11-04 user decision).
   if (connected && visible && !usageAsked) { usageAsked = true; void syncUsage({ theme }); }
   if (!connected) { usageAsked = false; usage = null; }
-  const syncing = visible && connected && state.capabilities.includes('getChatPage') && !state.synced;
+  // The list is read a page at a time as the reader goes down it (spec 7.20); `paging` is a page on its way.
+  const syncing = visible && connected && state.paging;
   $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
   $('conn-sub').textContent = state.connection === 'connecting' ? '연결 중' : connected ? '연결됨' : '연결 안 됨';
@@ -143,6 +148,10 @@ function renderListView(state) {
   showError($('list-error'), state.error, { actions: true });
   $('list-caption').textContent = !visible ? '직접 만든 예시' : syncing ? `${count(state.chats.length)}개 읽는 중` : state.synced ? '전체 목록' : '카카오톡 목록';
   const found = renderList($('rows'), state.chats, { query, limit: listLimit, onOpen: openChat });
+  $('list-more').hidden = !(syncing && !query && found > 0);
+  // A list too short to scroll asks for the next page itself, after this render.
+  const body = $('list-body');
+  if (visible && connected && !query && found > 0 && body.scrollHeight - body.clientHeight < 400) queueMicrotask(() => model.loadMore());
   $('chat-count').textContent = count(state.rowCount ?? state.chats.length);
   $('empty-list').hidden = found > 0;
   $('empty-list').textContent = state.chats.length && query ? (syncing ? '아직 목록을 읽는 중이에요. 찾으면 바로 보여 줘요.' : '찾는 채팅방이 없어요.')
@@ -278,11 +287,18 @@ for (const button of document.querySelectorAll('.tab')) {
     void model.setTab(button.dataset.tab);
   });
 }
-$('search').addEventListener('input', event => { query = event.target.value; listLimit = LIST_STEP; renderListView(model.state); });
+$('search').addEventListener('input', event => {
+  query = event.target.value;
+  listLimit = LIST_STEP;
+  // A search looks through every room, so the rest of the list is read.
+  if (query.trim()) model.loadAll();
+  renderListView(model.state);
+});
 $('list-body').addEventListener('scroll', () => {
   const body = $('list-body');
   if (body.scrollHeight - body.scrollTop - body.clientHeight > 400) return;
   listLimit += LIST_STEP;
+  if (!query) model.loadMore();
   renderListView(model.state);
 });
 for (const button of document.querySelectorAll('.theme-toggle')) {
@@ -394,6 +410,7 @@ if (!isPreview && readLive(localStorage)) {
       showRoom(false);
       void room.close();
       model.showError(code);
+      if (code === 'ROOM_LIST_PENDING') model.loadAll();
     },
   });
 }
