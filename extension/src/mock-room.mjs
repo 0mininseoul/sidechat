@@ -23,6 +23,10 @@ function convert(chatId) {
     { ...base, kind: 'file', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '회의자료.pdf', unreadCount: 0 },
     { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:41', text: `긴 공지 예시예요. ${'내용이 길면 카카오톡은 앞부분만 보여 줘요. '.repeat(8)}...`, unreadCount: 0, itemId: 'mock-item-4' },
     sample[2],
+    // My photos in one minute: KakaoTalk shows the time only beside the last, and sizes each photo itself.
+    { ...base, kind: 'photo', mine: true, time: null, unreadCount: 0, imageId: 'mock-photo-2', itemId: 'mock-item-5', width: 183, height: 122 },
+    { ...base, kind: 'photo', mine: true, time: '오후 2:42', unreadCount: 0, imageId: 'mock-photo-3', itemId: 'mock-item-6', width: 183, height: 122 },
+    { ...base, kind: 'photo', mine: true, time: '오후 2:42', unreadCount: 0, imageId: 'mock-photo-4', itemId: 'mock-item-7', width: 87, height: 87 },
   ];
 }
 

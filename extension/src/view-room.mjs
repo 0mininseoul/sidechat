@@ -128,6 +128,10 @@ function bundle(message, room, handlers) {
   return box;
 }
 
+// KakaoTalk's own width for a photo, up to 240px. Left to the layout, a photo took whatever room was beside its time:
+// photos of one size came out in different sizes, and one without a time stopped short of the right edge.
+export const kakaoWidth = message => (message.width > 0 ? `${Math.min(240, message.width)}px` : '');
+
 export function photo(message, room, handlers, label) {
   if (message.images?.length > 1) return bundle(message, room, handlers);
   const entry = message.imageId && room.images[message.imageId];
@@ -135,6 +139,7 @@ export function photo(message, room, handlers, label) {
   if (entry?.status === 'ready') {
     const button = element('button', 'photo');
     button.type = 'button';
+    button.style.width = kakaoWidth(message);
     button.title = message.itemId ? '카카오톡에서 보기' : '';
     const img = element('img');
     img.alt = label;
@@ -151,6 +156,7 @@ export function photo(message, room, handlers, label) {
     holder.append(photoFailed(message, [message.imageId], entry.code, handlers));
   } else {
     const waiting = element('div', 'photo placeholder', '불러오는 중');
+    waiting.style.width = kakaoWidth(message);
     // KakaoTalk's own size for the photo, so the place it takes does not change when it arrives.
     if (message.width && message.height) waiting.style.aspectRatio = `${message.width} / ${message.height}`;
     if (message.imageId && !entry) whenSeen(handlers, waiting, [`image:${message.imageId}`], () => handlers.onImage(message.imageId));
