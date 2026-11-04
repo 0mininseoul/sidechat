@@ -33,6 +33,25 @@ export function linkedText(className, text, onOpenLink) {
   return node;
 }
 
+// A text box that wraps keeps the whole width it may take, so a bubble whose last word moved down ends in a gap.
+// Each wrapped bubble is narrowed to its longest line, as a native text view sizes it. All widths are read before
+// any is set, so the panel lays out twice however many bubbles there are.
+export function fitBubbles(container) {
+  const bubbles = [...container.querySelectorAll('.bubble')];
+  for (const bubble of bubbles) bubble.style.width = '';
+  const widths = bubbles.map(bubble => {
+    const range = document.createRange();
+    range.selectNodeContents(bubble);
+    const lines = [...range.getClientRects()].filter(line => line.width > 0);
+    if (new Set(lines.map(line => Math.round(line.top))).size < 2) return null;
+    const style = getComputedStyle(bubble);
+    const edges = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + parseFloat(style[key]), 0);
+    const start = bubble.getBoundingClientRect().left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+    return Math.ceil(Math.max(...lines.map(line => line.right)) - start + edges);
+  });
+  bubbles.forEach((bubble, index) => { if (widths[index]) bubble.style.width = `${widths[index]}px`; });
+}
+
 function meta(message, showTime, className = 'meta') {
   const box = element('span', className);
   if (message.unreadCount > 0) box.append(element('span', 'count', String(message.unreadCount)));

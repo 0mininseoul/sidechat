@@ -137,3 +137,16 @@ func uninstallTargets(paths: InstallPaths, hostPath: String) -> [String] {
     if FileManager.default.fileExists(atPath: paths.supportFolder) { targets.append(paths.supportFolder) }
     return targets
 }
+
+// Usage is chosen while installing and changed later from the app menu, not the panel (2026-11-04 user decision).
+func usageStatus(_ consent: Bool?) -> String {
+    switch consent {
+    case true?: return "지금은 사용량을 보내고 있어요."
+    case false?: return "지금은 사용량을 보내지 않아요."
+    case nil: return "아직 고르지 않았어요."
+    }
+}
+
+func saveUsageChoice(_ consent: Bool, folder: String, today: String) {
+    _ = UsageStore(folder: folder).settings(consent: consent, theme: nil, today: today, newId: { UUID().uuidString.lowercased() })
+}

@@ -37,6 +37,7 @@ final class InstallFlow: ObservableObject {
     @Published var stopped = false
     @Published var replaceChanges: [String]? = nil
     @Published var askRemove = false
+    @Published var askUsage = false
     @Published var removed: [String]? = nil
     @Published var copiedAddress = false
 
@@ -45,10 +46,13 @@ final class InstallFlow: ObservableObject {
     func recheck() { checks = supportChecks(currentFacts()) }
 
     func chooseUsage(_ consent: Bool) {
-        _ = UsageStore(folder: installPaths.supportFolder).settings(consent: consent, theme: nil, today: usageDate(), newId: { UUID().uuidString.lowercased() })
+        saveUsageChoice(consent, folder: installPaths.supportFolder, today: usageDate())
         step = .install
         install(replacing: false)
     }
+
+    var usageConsent: Bool? { UsageStore(folder: installPaths.supportFolder).read().consent }
+    func changeUsage(_ consent: Bool) { saveUsageChoice(consent, folder: installPaths.supportFolder, today: usageDate()) }
 
     func install(replacing: Bool) {
         results = []
@@ -137,7 +141,10 @@ struct SidechatInstallerApp: App {
         .defaultLaunchBehavior(.presented)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandGroup(after: .appInfo) { Button("제거…") { flow.askRemove = true } }
+            CommandGroup(after: .appInfo) {
+                Button("사용량 설정…") { flow.askUsage = true }
+                Button("제거…") { flow.askRemove = true }
+            }
         }
     }
 }
@@ -165,6 +172,13 @@ struct InstallView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .alert("사용량을 보낼까요?", isPresented: $flow.askUsage) {
+                Button("보내기") { flow.changeUsage(true) }
+                Button("보내지 않기") { flow.changeUsage(false) }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text(usageStatus(flow.usageConsent) + " 하루 한 번 숫자만 보내고, 대화 내용은 보내지 않아요. 보내지 않기를 고르면 아직 보내지 않은 숫자도 지워요.")
+            }
         }
         .padding(24)
         .alert("Sidechat을 제거할까요?", isPresented: $flow.askRemove) {
@@ -219,7 +233,7 @@ struct UsageStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("사용량을 보낼까요?").font(.title3.weight(.semibold))
-            Text("베타 동안 Sidechat이 실제로 쓰이는지 보려고 하루 한 번 숫자만 보내요. 보내지 않아도 모든 기능을 쓸 수 있고, 패널에서 언제든 끌 수 있어요.")
+            Text("베타 동안 Sidechat이 실제로 쓰이는지 보려고 하루 한 번 숫자만 보내요. 보내지 않아도 모든 기능을 쓸 수 있고, 나중에 이 앱의 메뉴 Sidechat › 사용량 설정…에서 바꿀 수 있어요.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 Label("보내는 것: 임의 설치 ID, 날짜, 앱 버전, 패널·방을 연 횟수, 보낸 메시지 수, 테마", systemImage: "arrow.up.circle")

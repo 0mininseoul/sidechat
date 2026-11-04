@@ -67,3 +67,30 @@ test('two times that are both shown and differ still mean different messages', (
   assert.equal(mergeThread([m('a', { time: '오후 2:59' })], [m('a', { time: '오후 3:01' }), m('z')], 'bottom').gap, true);
   assert.equal(mergeThread([m('a', { time: '오후 3:01' })], [m('a', { time: '오후 2:59' })], 'older').gap, true);
 });
+
+// The host names a sender only from a profile row it has read, so the first rows of a read can come without a
+// name: the profile sits above the rows it read. The next read in either direction may name them.
+test('an older read that names the sender of the top messages still overlaps', () => {
+  const before = [m('c', { sender: null }), m('d', { sender: null }), m('e', { mine: true, sender: null })];
+  const older = [m('a'), m('b'), m('c'), m('d'), m('e', { mine: true, sender: null })];
+  const result = mergeThread(before, older, 'older');
+  assert.equal(result.gap, false);
+  assert.deepEqual(texts(result), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(result.prepended, 2);
+  assert.deepEqual(result.messages.map(message => message.sender), ['합성', '합성', '합성', '합성', null]);
+});
+
+test('a bottom read that starts inside a run keeps the sender the thread knows', () => {
+  const before = [m('a'), m('b'), m('c')];
+  const after = [m('b', { sender: null }), m('c', { sender: null }), m('d', { sender: null })];
+  const result = mergeThread(before, after, 'bottom');
+  assert.equal(result.gap, false);
+  assert.deepEqual(texts(result), ['a', 'b', 'c', 'd']);
+  assert.equal(result.appended, 1);
+  assert.deepEqual(result.messages.map(message => message.sender), ['합성', '합성', '합성', '합성']);
+});
+
+test('two senders that are both named and differ still mean different messages', () => {
+  assert.equal(mergeThread([m('a', { sender: '가' })], [m('a', { sender: '나' }), m('z')], 'bottom').gap, true);
+  assert.equal(mergeThread([m('a', { sender: '가' })], [m('x'), m('a', { sender: '나' })], 'older').gap, true);
+});

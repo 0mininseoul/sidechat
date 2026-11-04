@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reportUsage, usageLabel, usageTitle } from '../src/usage.mjs';
+import { reportUsage } from '../src/usage.mjs';
 
 test('an old host without setUsage is never asked', async () => {
   let asked = 0;
@@ -19,10 +19,9 @@ test('the reply is passed on and a failure only means no answer', async () => {
   assert.equal(await reportUsage(failing, ['setUsage'], {}), null);
 });
 
-test('the chip says whether usage is sent and what goes', () => {
-  assert.equal(usageLabel(true), '사용량 켬');
-  assert.equal(usageLabel(false), '사용량 끔');
-  assert.equal(usageLabel(null), '사용량 끔');
-  assert.match(usageTitle(true), /대화 내용은 보내지 않아요/);
-  assert.match(usageTitle(false), /켜면/);
+test('the panel has no usage switch; usage is turned on or off in the Sidechat app', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../sidepanel.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="usage"/);
+  assert.doesNotMatch(html, /사용량/);
 });

@@ -6,10 +6,10 @@ import { shouldSend } from './compose.mjs';
 import { element, renderList } from './view-list.mjs';
 import { errorHelp } from './errors.mjs';
 import { diagnosticText } from './diagnostics.mjs';
-import { renderThread, renderTray } from './view-room.mjs';
+import { fitBubbles, renderThread, renderTray } from './view-room.mjs';
 import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
-import { reportUsage, usageLabel, usageTitle } from './usage.mjs';
+import { reportUsage } from './usage.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
 import { forgetLastRoom, readLive, readTab, resume, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
 import { titleRows } from './chat-index.mjs';
@@ -115,26 +115,18 @@ function openLink(url) {
   else window.open(url, '_blank', 'noopener');
 }
 
-function renderUsage() {
-  const shown = usage !== null && model.state.connection === 'connected';
-  $('usage').hidden = !shown;
-  $('usage-label').textContent = usageLabel(usage?.consent);
-  $('usage').title = usageTitle(usage?.consent);
-}
-
 async function syncUsage(params) {
   const reply = await reportUsage(bridge, model.state.capabilities, params);
   if (reply && model.state.connection === 'connected') usage = reply;
-  renderUsage();
 }
 
 function renderListView(state) {
   const visible = state.source !== 'mock';
   const connected = state.connection === 'connected';
-  // Once per connection the panel reports its theme and learns whether usage is on.
+  // Once per connection the panel reports its theme and learns the install ID for 진단 복사. Usage is turned on or
+  // off in the Sidechat app, not here (2026-11-04 user decision).
   if (connected && visible && !usageAsked) { usageAsked = true; void syncUsage({ theme }); }
   if (!connected) { usageAsked = false; usage = null; }
-  renderUsage();
   const syncing = visible && connected && state.capabilities.includes('getChatPage') && !state.synced;
   $('source-label').textContent = visible ? '카카오톡' : '샘플 대화';
   $('conn-dot').classList.toggle('off', !connected);
@@ -179,6 +171,14 @@ let stuckToBottom = true;
 let lastScrollTop = 0;
 const toBottom = () => { const body = $('thread-body'); body.scrollTop = body.scrollHeight; };
 new ResizeObserver(() => { if (stuckToBottom && $('panel').classList.contains('is-room')) toBottom(); }).observe($('thread'));
+// A wider or narrower panel wraps the texts again, so the bubbles are fitted again.
+let threadWidth = 0;
+new ResizeObserver(([entry]) => {
+  const width = Math.round(entry.contentRect.width);
+  if (width === threadWidth) return;
+  threadWidth = width;
+  if (theme !== 'terminal') fitBubbles($('thread'));
+}).observe($('thread-body'));
 
 function renderRoom(state) {
   const body = $('thread-body');
@@ -222,7 +222,7 @@ function renderRoom(state) {
   };
   seen.disconnect();
   if (theme === 'terminal') renderTerminal(thread, state, handlers, openedPhotos);
-  else renderThread(thread, state, handlers);
+  else { renderThread(thread, state, handlers); fitBubbles(thread); }
   if (atBottom) toBottom();
   else if (prepended) body.scrollTop = body.scrollHeight - body.clientHeight - fromBottom;
   else body.scrollTop = previousTop;
@@ -269,7 +269,6 @@ $('diagnose').addEventListener('click', async () => {
   $('diagnose-label').textContent = copied ? '복사했어요' : '복사하지 못했어요';
   setTimeout(() => { $('diagnose-label').textContent = '진단 복사'; }, 1500);
 });
-$('usage').addEventListener('click', () => { void syncUsage({ consent: usage?.consent !== true }); });
 for (const button of document.querySelectorAll('.tab')) {
   button.addEventListener('click', () => {
     if (button.dataset.tab === model.state.tab) return;

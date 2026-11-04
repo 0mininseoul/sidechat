@@ -71,4 +71,14 @@ try writeRegistration(dev, to: paths.chromeRegistration)
 plan = uninstallTargets(paths: paths, hostPath: host)
 check(plan == [paths.supportFolder], "a registration that points at another build is left for its owner")
 check(FileManager.default.fileExists(atPath: other), "other programs' registrations are never touched")
+// Usage is turned on or off from the app menu, so the dialog first says what is set now (2026-11-04 user decision).
+check(usageStatus(true).contains("보내고 있어요"), "the usage dialog says usage is on")
+check(usageStatus(false).contains("보내지 않아요"), "the usage dialog says usage is off")
+check(usageStatus(nil).contains("고르지 않았어요"), "the usage dialog says nothing was chosen yet")
+let usageHome = home + "/usage-menu"
+saveUsageChoice(true, folder: usageHome, today: "2026-11-04")
+check(UsageStore(folder: usageHome).read().consent == true && UsageStore(folder: usageHome).read().installId != nil, "turning usage on keeps the choice and makes an install ID")
+UsageStore(folder: usageHome).count(today: "2026-11-04") { $0.panelOpens += 1 }
+saveUsageChoice(false, folder: usageHome, today: "2026-11-04")
+check(UsageStore(folder: usageHome).read().consent == false && UsageStore(folder: usageHome).read().days.isEmpty, "turning usage off drops the numbers not yet sent")
 print("\(checks) installer checks passed")

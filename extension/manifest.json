@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sidechat",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "브라우저 사이드바에서 카카오톡 대화를 읽고 보내는 개인용 시험판입니다.",
   "minimum_chrome_version": "116",
   "permissions": [

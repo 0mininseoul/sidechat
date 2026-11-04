@@ -7,9 +7,22 @@ export function messageKey(m) {
 }
 
 // KakaoTalk shows a time only on the last message of each minute, so a message loses its time when a newer one
-// arrives in the same minute. Two messages are the same when all else agrees and their times agree or one has none.
-const matchKey = m => ({ body: JSON.stringify([m.kind, m.mine, m.sender, m.text]), time: m.time ?? null });
-const same = (a, b) => a.body === b.body && (a.time === b.time || a.time === null || b.time === null);
+// arrives in the same minute. The host names a sender only from a profile row it has read, so a read that starts
+// inside someone's run of messages names none of them. Two messages are the same when all else agrees and their
+// times and senders each agree or one is missing.
+const matchKey = m => ({ body: JSON.stringify([m.kind, m.mine, m.text]), time: m.time ?? null, sender: m.sender ?? null });
+const fits = (a, b) => a === b || a === null || b === null;
+const same = (a, b) => a.body === b.body && fits(a.time, b.time) && fits(a.sender, b.sender);
+
+// A message without a name belongs to whoever spoke last above it, as KakaoTalk draws a run under one profile.
+function nameSenders(messages) {
+  let last = null;
+  return messages.map(message => {
+    if (message.mine || message.kind === 'date' || message.kind === 'system') return message;
+    if (message.sender != null) { last = message.sender; return message; }
+    return last === null ? message : { ...message, sender: last };
+  });
+}
 
 function matches(previousKeys, from, incomingKeys, start, length) {
   for (let j = 0; j < length; j++) if (!same(previousKeys[from + j], incomingKeys[start + j])) return false;
@@ -19,6 +32,11 @@ function matches(previousKeys, from, incomingKeys, start, length) {
 // 'bottom': incoming is the bottom of the room; overlap is a suffix of previous, earliest alignment wins.
 // 'older': incoming sits above; overlap is a prefix of previous, latest alignment wins.
 export function mergeThread(previous, incoming, mode) {
+  const result = align(previous, incoming, mode);
+  return { ...result, messages: nameSenders(result.messages) };
+}
+
+function align(previous, incoming, mode) {
   if (!previous.length) return { messages: [...incoming], appended: mode === 'bottom' ? incoming.length : 0, prepended: mode === 'older' ? incoming.length : 0, gap: false };
   const p = previous.map(matchKey);
   const q = incoming.map(matchKey);
