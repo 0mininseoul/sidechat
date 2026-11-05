@@ -23,7 +23,7 @@ function fakeDom() {
 const words = node => [node.textContent ?? '', ...(node.children ?? []).map(words)].join('');
 const find = (node, test) => (test(node) ? node : (node.children ?? []).map(child => find(child, test)).find(Boolean));
 const message = (extra = {}) => ({ kind: 'text', mine: false, sender: '합성', time: '오후 1:05', text: '안녕', unreadCount: 0, imageId: null, itemId: null, width: null, height: null, urls: [], images: [], ...extra });
-const room = (messages, extra = {}) => ({ messages, images: {}, previews: {}, dates: {}, firstUnreadIndex: -1, sending: null, loading: false, ...extra });
+const room = (messages, extra = {}) => ({ messages, images: {}, previews: {}, dates: {}, firstUnreadIndex: -1, outbox: [], loading: false, ...extra });
 const handlers = () => {
   const calls = [];
   return { calls, onImage: id => calls.push(['image', id]), onShow: id => calls.push(['show', id]), onOpenLink: url => calls.push(['link', url]), onDate() {}, onPreview: url => calls.push(['preview', url]), onChange: () => calls.push(['change']) };
@@ -130,8 +130,16 @@ test('other kinds of message stay plain labels', () => {
 test('what is being sent shows on its own line', () => {
   fakeDom();
   const container = document.createElement('div');
-  renderTerminal(container, room([], { sending: { status: 'unconfirmed', text: '보낸 글', photoCount: 1 } }), handlers(), new Set());
+  renderTerminal(container, room([], { outbox: [{ id: 'out-1', status: 'unconfirmed', text: '보낸 글', photoCount: 1 }] }), handlers(), new Set());
   assert.match(words(container), /나: 사진 1장 · 보낸 글 \(전송을 확인하지 못했어요\)/);
+});
+
+test('messages on their way each get a line, in the order sent', () => {
+  fakeDom();
+  const container = document.createElement('div');
+  renderTerminal(container, room([], { outbox: [{ id: 'out-1', status: 'sent', text: '하나', photoCount: 0 }, { id: 'out-2', status: 'sending', text: '둘', photoCount: 0 }] }), handlers(), new Set());
+  const text = words(container);
+  assert.match(text, /나: 하나[^(]*나: 둘 \(보내는 중\)/);
 });
 
 test('the wait for a room is a single line', () => {

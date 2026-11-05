@@ -1,6 +1,6 @@
 import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
-import { SENDING_TEXT, linkedText, looksCut, photo, whenSeen } from './view-room.mjs';
+import { SENDING_TEXT, linkedText, looksCut, photo, whenSeen, outboxText } from './view-room.mjs';
 
 // The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
 // is pressed. Date dividers are still read once in view, since they show only a date.
@@ -108,10 +108,10 @@ export function renderTerminal(container, room, handlers, opened) {
     if (message.kind === 'system') { out.push(element('div', 'term-dim', message.text ?? '')); return; }
     out.push(...lineFor(line, room, handlers, opened));
   });
-  const sending = room.sending;
-  if (sending && SENDING_TEXT[sending.status]) {
-    const parts = [sending.photoCount ? `사진 ${sending.photoCount}장` : '', sending.text].filter(Boolean).join(' · ');
-    out.push(element('div', `term-line${sending.status === 'sending' ? ' term-dim' : ' term-warn'}`, `[${NO_TIME}] 나: ${parts} (${SENDING_TEXT[sending.status]})`));
+  for (const item of room.outbox) {
+    const label = SENDING_TEXT[item.status];
+    const tone = item.status === 'failed' || item.status === 'unconfirmed' ? ' term-warn' : item.status === 'sending' ? ' term-dim' : '';
+    out.push(element('div', `term-line${tone}`, `[${NO_TIME}] 나: ${outboxText(item)}${label ? ` (${label})` : ''}`));
   }
   container.replaceChildren(...out);
 }

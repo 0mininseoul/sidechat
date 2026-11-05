@@ -11,13 +11,16 @@ const RETRY_MS = 1500;
 
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
-  draft: '', draftNotice: null, sending: null, attachments: [], attachError: null,
+  draft: '', draftNotice: null, outbox: [], attachments: [], attachError: null,
   images: {}, previews: {}, dates: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
 
 // KakaoTalk shows a time on the last message of each minute, so a room with none means a format this build cannot read.
+// How a message reads when a sent one is matched against the room, as the host compares them.
+const sameText = text => (text ?? '').replace(/\r\n?/g, '\n').normalize('NFC').replace(/\s+$/, '');
+
 export function timesUnreadable(messages) {
   const timed = messages.filter(message => TIMED_KINDS.has(message.kind));
   return timed.length > 0 && !timed.some(message => message.time);
@@ -33,7 +36,9 @@ export class RoomModel {
   #interval;
   #state = idle();
   #token = null;
-  #draftAtOpen = '';
+  // The open room's sending context: its token, what KakaoTalk's input held, and which waiting messages to drop. A message
+  // keeps the context of the room it was sent in, even after the reader moves to another room.
+  #room = null;
   #generation = 0;
   #timer = null;
   #active = true;
@@ -41,6 +46,10 @@ export class RoomModel {
   #nextAttachment = 0;
   #captureHelp = false;
   #captures = Promise.resolve();
+  // Messages go to KakaoTalk one at a time, in the order sent.
+  #sends = Promise.resolve();
+  #pendingSends = 0;
+  #nextOut = 0;
   // How photos went since the panel opened, for "진단 복사": counts and codes only.
   #photoStats = { ok: 0, failures: {}, slowestMs: 0 };
   #now;
@@ -57,7 +66,7 @@ export class RoomModel {
 
   get state() {
     const s = this.#state;
-    return { ...s, captureHelp: this.#captureHelp, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, sending: s.sending && { ...s.sending } };
+    return { ...s, captureHelp: this.#captureHelp, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, outbox: s.outbox.map(item => ({ ...item })) };
   }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { for (const listener of this.#listeners) listener(this.state); }
@@ -82,7 +91,7 @@ export class RoomModel {
       });
       if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
       this.#token = room.roomToken;
-      this.#draftAtOpen = room.draft;
+      this.#room = { token: room.roomToken, generation, draftAtOpen: room.draft, stopUpTo: 0 };
       this.#set({ status: 'open', title: room.title, members: room.members, draft: chat.draft ?? room.draft, canSend: true });
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation) return;
@@ -107,7 +116,11 @@ export class RoomModel {
       this.#listModel?.setListInterval(LIST_INTERVAL);
       this.#listModel?.holdSync(false);
     }
-    if (token) { try { await this.#adapter.closeRoom(token, draft); } catch { /* The window may already be gone. */ } }
+    if (!token) return;
+    const closeRoom = () => this.#adapter.closeRoom(token, draft).catch(() => { /* The window may already be gone. */ });
+    // Messages still going out reach the room before its window closes; the next room does not wait for them.
+    if (this.#pendingSends) { this.#sends = this.#sends.then(closeRoom); return; }
+    await closeRoom();
   }
 
   setActive(active) {
@@ -133,12 +146,20 @@ export class RoomModel {
   }
 
   async #poll(generation) {
+    // The host answers one request at a time, so a read waits while a message is going out; the send reads the room after.
+    if (this.#state.outbox.some(item => item.status === 'sending')) {
+      this.#schedule(this.#interval);
+      return;
+    }
+    // A message the host confirmed was in KakaoTalk's bottom rows before this read began, so this read shows it.
+    const confirmed = new Set(this.#state.outbox.filter(item => item.status === 'sent').map(item => item.id));
     try {
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation || this.#halted) return;
       const merged = mergeThread(this.#state.messages, data.messages, 'bottom');
       const unread = this.#state.firstUnreadIndex;
-      this.#set({ messages: merged.messages, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended, ...this.#timeCheck(merged.messages) });
+      this.#set({ messages: merged.messages, firstUnreadIndex: merged.gap || unread < 0 ? -1 : unread + merged.prepended, ...this.#timeCheck(merged.messages),
+        outbox: this.#settled(merged.messages, confirmed) });
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#fail(error);
@@ -196,44 +217,88 @@ export class RoomModel {
 
   removeAttachment(id) { this.#set({ attachments: this.#state.attachments.filter(item => item.id !== id), attachError: null }); }
 
-  // Photos go first, then text; each send runs once. An unconfirmed result is shown, never retried.
-  async send() {
-    if (!this.#token || !this.#state.canSend || this.#state.sending?.status === 'sending') return;
+  // A message leaves the input at once and waits at the bottom of the thread until the room shows it (spec 7.21). Messages
+  // go out one at a time in the order sent, photos before text; each runs once, and an unconfirmed one is shown, never
+  // retried. Sending again clears earlier failures.
+  send() {
+    const room = this.#room;
+    if (!this.#token || !room || room.token !== this.#token || !this.#state.canSend) return Promise.resolve();
     const text = this.#state.draft;
     const hasText = text.trim().length > 0;
     const photos = [...this.#state.attachments];
-    if (!hasText && !photos.length) return;
-    const generation = this.#generation;
-    const token = this.#token;
-    this.#set({ sending: { status: 'sending', text: hasText ? text : '', photoCount: photos.length }, draftNotice: null, attachError: null });
+    if (!hasText && !photos.length) return Promise.resolve();
+    const item = { id: `out-${++this.#nextOut}`, seq: this.#nextOut, text: hasText ? text : '', photoCount: photos.length, status: 'sending', error: null,
+      shown: this.#shownCount(this.#state.messages, hasText ? text : '') };
+    this.#set({ draft: '', attachments: [], draftNotice: null, attachError: null, outbox: [...this.#state.outbox.filter(entry => entry.status !== 'failed'), item] });
+    this.#pendingSends++;
+    const run = () => this.#deliver(item, photos, room).finally(() => { this.#pendingSends--; });
+    // With nothing waiting the message starts now, before anything else asks the host.
+    this.#sends = (this.#pendingSends === 1 ? run() : this.#sends.then(run)).catch(() => {});
+    return this.#sends;
+  }
+
+  async #deliver(item, photos, room) {
+    const shown = () => room.generation === this.#generation;
+    const { token } = room;
+    if (item.seq <= room.stopUpTo) {
+      if (shown()) this.#updateOut(item.id, { status: 'failed', error: 'KAKAO_DRAFT_CHANGED' });
+      return;
+    }
     let status = 'sent';
+    let photosSent = false;
     try {
       if (photos.length) {
         const stageIds = [];
         for (const photo of photos) stageIds.push((await this.#adapter.stagePhoto(token, photo.file)).stageId);
         const result = await this.#adapter.sendPhotos(token, stageIds);
-        if (generation !== this.#generation) return;
-        this.#set({ attachments: [] });
+        photosSent = true;
         if (result.status !== 'sent') status = 'unconfirmed';
       }
-      if (hasText) {
-        const result = await this.#adapter.sendText(token, text, this.#draftAtOpen);
-        if (generation !== this.#generation) return;
+      if (item.text) {
+        const result = await this.#adapter.sendText(token, item.text, room.draftAtOpen);
         if (result.status === 'draftChanged') {
-          this.#draftAtOpen = result.draft;
-          this.#set({ draft: result.draft, draftNotice: 'KAKAO_DRAFT_CHANGED', sending: { ...this.#state.sending, status: 'draftChanged' } });
+          // Someone changed KakaoTalk's input there: what it holds comes back to the input, and nothing waiting is sent.
+          room.draftAtOpen = result.draft;
+          room.stopUpTo = this.#nextOut;
+          if (shown()) this.#set({ draft: result.draft, draftNotice: 'KAKAO_DRAFT_CHANGED', outbox: this.#state.outbox.filter(entry => entry.id !== item.id) });
           return;
         }
-        this.#draftAtOpen = '';
-        this.#set({ draft: '' });
+        room.draftAtOpen = '';
         if (result.status !== 'sent') status = 'unconfirmed';
       }
-      this.#set({ sending: { ...this.#state.sending, status } });
+      if (!shown()) return;
+      this.#updateOut(item.id, { status });
+      this.#schedule(0);
     } catch (error) {
-      if (generation !== this.#generation) return;
-      this.#set({ sending: { ...this.#state.sending, status: 'failed', error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' } });
+      if (!shown()) return;
+      this.#updateOut(item.id, { status: 'failed', error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' });
+      // What did not go comes back to an empty composer, so it can be sent again by hand.
+      if (item.text && !this.#state.draft) this.#set({ draft: item.text });
+      if (photos.length && !photosSent && !this.#state.attachments.length) this.#set({ attachments: photos });
       if (error?.code === 'ROOM_MISMATCH') this.#fail(error);
     }
+  }
+
+  #updateOut(id, patch) { this.#set({ outbox: this.#state.outbox.map(entry => (entry.id === id ? { ...entry, ...patch } : entry)) }); }
+
+  // How many of my messages the room shows that this one would match: its text, or for photos alone, my photos.
+  #shownCount(messages, text) {
+    const target = sameText(text);
+    return messages.filter(message => message.mine && (text ? message.kind === 'text' && sameText(message.text) === target : message.kind === 'photo')).length;
+  }
+
+  // A confirmed message goes with the read that followed its confirmation. Any other waits until the room shows one
+  // more matching message than it did when sent; two equal messages each need their own.
+  #settled(messages, confirmed) {
+    const used = new Map();
+    return this.#state.outbox.filter(item => {
+      if (confirmed.has(item.id)) return false;
+      if (item.status === 'failed') return true;
+      const key = `${item.text ? 't' : 'p'}:${sameText(item.text)}`;
+      const taken = used.get(key) ?? 0;
+      if (this.#shownCount(messages, item.text) > item.shown + taken) { used.set(key, taken + 1); return false; }
+      return true;
+    });
   }
 
   async showInKakao(itemId) {
@@ -286,7 +351,8 @@ export class RoomModel {
   // The host answers in order, so a burst of captures would keep a click or a send waiting for seconds. Run one at a
   // time, anything else only waits for the capture under way.
   #inTurn(generation, job) {
-    this.#captures = this.#captures.then(() => (generation === this.#generation ? job() : undefined));
+    // A message going out comes before any capture still waiting its turn.
+    this.#captures = this.#captures.then(() => this.#sends).then(() => (generation === this.#generation ? job() : undefined));
     return this.#captures;
   }
 

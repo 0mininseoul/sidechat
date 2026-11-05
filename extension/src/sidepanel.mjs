@@ -243,7 +243,8 @@ function renderRoom(state) {
   }
   $('message').disabled = !state.canSend;
   $('attach').disabled = !state.canSend;
-  $('send').disabled = !state.canSend || state.sending?.status === 'sending' || (!state.draft.trim() && !state.attachments.length);
+  // A message on its way does not hold the next one back; they go out in order (spec 7.21).
+  $('send').disabled = !state.canSend || (!state.draft.trim() && !state.attachments.length);
   renderTray($('tray'), state.attachments, id => room.removeAttachment(id));
   const notice = state.attachError ? attachErrors[state.attachError] : state.draftNotice ? '카카오톡에서 입력 내용이 바뀌어 다시 채웠어요.' : '';
   $('notice').hidden = !notice;

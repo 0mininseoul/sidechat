@@ -228,32 +228,128 @@ test('closing restores the list interval and writes the draft back', async () =>
   assert.equal(room.state.status, 'idle');
 });
 
-test('draftChanged refills and does not send', async () => {
-  const { adapter, room } = setup();
-  await room.open(chatA);
-  room.setDraft('내 글');
-  adapter.next.sendText = [() => Promise.resolve({ status: 'draftChanged', draft: '카카오톡에서 바꾼 글' })];
-  await room.send();
-  assert.equal(room.state.draft, '카카오톡에서 바꾼 글');
-  assert.equal(room.state.draftNotice, 'KAKAO_DRAFT_CHANGED');
-  assert.equal(room.state.sending.status, 'draftChanged');
-});
+const mine = (text, extra = {}) => message(text, { mine: true, sender: null, ...extra });
+const outbox = room => room.state.outbox.map(item => [item.text, item.status]);
 
-test('send locks until a result and never resends', async () => {
-  const { adapter, room } = setup();
+test('a message leaves the input at once and waits at the bottom until KakaoTalk shows it', async () => {
+  const { adapter, room, timers } = setup();
   await room.open(chatA);
   room.setDraft('안녕');
   const reply = deferred();
   adapter.next.sendText = [() => reply.promise];
-  const first = room.send();
-  const second = room.send();
-  assert.equal(room.state.sending.status, 'sending');
-  reply.resolve({ status: 'unconfirmed', draft: null });
-  await Promise.all([first, second]);
+  const sending = room.send();
+  assert.equal(room.state.draft, '', 'the input is empty at once');
+  assert.deepEqual(outbox(room), [['안녕', 'sending']]);
+  reply.resolve({ status: 'sent', draft: null });
+  await sending;
+  assert.deepEqual(outbox(room), [['안녕', 'sent']]);
+  assert.deepEqual(timers.delays(), [0], 'the room is read at once so the message shows');
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), message('b'), mine('안녕')], atStart: false })];
+  timers.fire();
+  await settle();
+  assert.deepEqual(outbox(room), [], 'the waiting bubble goes once the room shows the message');
+  assert.equal(room.state.messages.at(-1).text, '안녕');
+});
+
+test('the next message can be sent while one is on its way; they go in order, each once', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const first = deferred();
+  adapter.next.sendText = [() => first.promise];
+  room.setDraft('하나');
+  const one = room.send();
+  room.setDraft('둘');
+  const two = room.send();
+  assert.deepEqual(outbox(room), [['하나', 'sending'], ['둘', 'sending']]);
+  assert.equal(names(adapter).filter(n => n === 'sendText').length, 1, 'the second waits for the first');
+  first.resolve({ status: 'sent', draft: null });
+  await Promise.all([one, two]);
+  assert.deepEqual(adapter.calls.filter(c => c[0] === 'sendText').map(c => c.slice(2)), [['하나', ''], ['둘', '']]);
+  assert.deepEqual(outbox(room), [['하나', 'sent'], ['둘', 'sent']]);
+});
+
+test('draftChanged puts what KakaoTalk holds in the input and sends nothing more', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const reply = deferred();
+  adapter.next.sendText = [() => reply.promise];
+  room.setDraft('내 글');
+  const one = room.send();
+  room.setDraft('다음 글');
+  const two = room.send();
+  reply.resolve({ status: 'draftChanged', draft: '카카오톡에서 바꾼 글' });
+  await Promise.all([one, two]);
   assert.equal(names(adapter).filter(n => n === 'sendText').length, 1);
-  assert.equal(room.state.sending.status, 'unconfirmed');
-  assert.equal(room.state.draft, '');
-  assert.deepEqual(adapter.calls.find(c => c[0] === 'sendText'), ['sendText', 'token-visible-s-0', '안녕', '']);
+  assert.equal(room.state.draft, '카카오톡에서 바꾼 글');
+  assert.equal(room.state.draftNotice, 'KAKAO_DRAFT_CHANGED');
+  assert.deepEqual(outbox(room), [['다음 글', 'failed']], 'the message that was not sent is gone; the one after it is marked');
+  assert.equal(room.state.outbox[0].error, 'KAKAO_DRAFT_CHANGED');
+});
+
+test('an unconfirmed message stays marked until the room shows it', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  room.setDraft('안녕');
+  adapter.next.sendText = [() => Promise.resolve({ status: 'unconfirmed', draft: null })];
+  await room.send();
+  assert.deepEqual(outbox(room), [['안녕', 'unconfirmed']]);
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), mine('안녕')], atStart: false })];
+  timers.fire();
+  await settle();
+  assert.deepEqual(outbox(room), []);
+});
+
+test('a failed send stays marked and its text comes back to an empty input', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  room.setDraft('안녕');
+  adapter.next.sendText = [() => Promise.reject(new BridgeError('AX_TIMEOUT'))];
+  await room.send();
+  assert.deepEqual(outbox(room), [['안녕', 'failed']]);
+  assert.equal(room.state.draft, '안녕');
+  room.setDraft('안녕');
+  await room.send();
+  assert.deepEqual(outbox(room), [['안녕', 'sent']], 'sending again clears the old failure');
+});
+
+test('room reads and photo captures wait while a message is being sent', async () => {
+  const { adapter, room, timers } = setup();
+  await room.open(chatA);
+  room.setDraft('안녕');
+  const reply = deferred();
+  adapter.next.sendText = [() => reply.promise];
+  const sending = room.send();
+  const reads = names(adapter).filter(n => n === 'readRoom').length;
+  timers.fire();
+  await settle();
+  void room.ensureImage('img-1');
+  await settle();
+  assert.equal(names(adapter).filter(n => n === 'readRoom').length, reads, 'no read goes ahead of the send');
+  assert.equal(names(adapter).includes('getImage'), false, 'no capture goes ahead of the send');
+  reply.resolve({ status: 'sent', draft: null });
+  await sending;
+  await settle();
+  assert.equal(names(adapter).includes('getImage'), true);
+});
+
+test('leaving a room while messages wait still sends them there, then closes its window', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  const first = deferred();
+  adapter.next.sendText = [() => first.promise];
+  room.setDraft('하나');
+  void room.send();
+  room.setDraft('둘');
+  const both = room.send();
+  await room.open(chatB);
+  assert.equal(room.state.title, '합성 B');
+  assert.equal(adapter.calls.some(c => c[0] === 'closeRoom'), false, 'the window stays until its messages are out');
+  first.resolve({ status: 'sent', draft: null });
+  await both;
+  await settle();
+  const forA = adapter.calls.filter(c => c[1] === 'token-visible-s-0' && ['sendText', 'closeRoom'].includes(c[0])).map(c => [c[0], c[2]]);
+  assert.deepEqual(forA, [['sendText', '하나'], ['sendText', '둘'], ['closeRoom', '']]);
+  assert.deepEqual(room.state.outbox, []);
 });
 
 test('a send started in room A updates only room A after switching to room B', async () => {
@@ -269,7 +365,7 @@ test('a send started in room A updates only room A after switching to room B', a
   await sending;
   assert.equal(room.state.title, '합성 B');
   assert.equal(room.state.draft, 'B에서 쓰는 글');
-  assert.equal(room.state.sending, null);
+  assert.deepEqual(room.state.outbox, []);
   assert.deepEqual(adapter.calls.find(c => c[0] === 'sendText').slice(0, 2), ['sendText', 'token-visible-s-0']);
 });
 
@@ -311,7 +407,7 @@ test('photos are sent before text', async () => {
   assert.deepEqual(names(adapter).filter(n => ['stagePhoto', 'sendPhotos', 'sendText'].includes(n)), ['stagePhoto', 'stagePhoto', 'sendPhotos', 'sendText']);
   assert.equal(room.state.attachments.length, 0);
   assert.equal(room.state.attachError, null);
-  assert.equal(room.state.sending.status, 'sent');
+  assert.deepEqual(room.state.outbox.map(item => [item.text, item.photoCount, item.status]), [['사진 설명', 2, 'sent']]);
 });
 
 test('loadOlder prepends via mergeThread and stops at the start', async () => {
@@ -506,7 +602,7 @@ test('a window that stopped being the room ends the room and keeps the text', as
   assert.equal(room.state.error, 'ROOM_MISMATCH');
   assert.equal(room.state.canSend, false);
   assert.equal(room.state.draft, '보낼 글');
-  assert.equal(room.state.sending.status, 'failed');
+  assert.equal(room.state.outbox[0].status, 'failed');
 });
 
 test('a read still under way when the room stops cannot open sending again', async () => {

@@ -274,16 +274,18 @@ export function renderThread(container, room, handlers) {
     if (!body.placedTail) item.append(meta(message, true));
     group.node.append(item);
   });
-  const sending = room.sending;
-  if (sending && SENDING_TEXT[sending.status]) {
+  // Messages on their way sit at the bottom from the moment they are sent, in order, until the room shows them.
+  for (const item of room.outbox) {
     const row = element('div', 'mine');
-    const state = element('span', `state${sending.status === 'sending' ? '' : ' warn'}`, SENDING_TEXT[sending.status]);
-    const parts = [sending.photoCount ? `사진 ${sending.photoCount}장` : '', sending.text].filter(Boolean).join(' · ');
-    row.append(state, element('div', 'bubble pending', parts));
+    const label = SENDING_TEXT[item.status];
+    row.append(element('span', `state${item.status === 'failed' || item.status === 'unconfirmed' ? ' warn' : ''}`, label ?? ''));
+    row.append(element('div', `bubble${item.status === 'sending' ? ' pending' : ''}`, outboxText(item)));
     out.push(row);
   }
   container.replaceChildren(...out);
 }
+
+export const outboxText = item => [item.photoCount ? `사진 ${item.photoCount}장` : '', item.text].filter(Boolean).join(' · ');
 
 export function renderTray(tray, attachments, onRemove) {
   tray.hidden = attachments.length === 0;

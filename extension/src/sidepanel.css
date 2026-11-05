@@ -141,7 +141,7 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .count { font-size: 11px; font-weight: 700; color: var(--unread); font-variant-numeric: tabular-nums; }
 .text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; min-width: 0; }
 .bubble { background: var(--bubble); border-radius: 18px; padding: 8px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; box-shadow: 0 0 0 1px var(--composer-edge); min-width: 0; }
-.bubble.pending { opacity: .55; }
+.bubble.pending { opacity: .7; }
 .text a, .bubble a { color: var(--accent); text-decoration: none; }
 .text a:hover, .bubble a:hover { text-decoration: underline; }
 /* An address has no spaces, so it may break anywhere; otherwise it would push a bubble over its time. */
