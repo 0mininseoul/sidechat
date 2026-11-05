@@ -56,6 +56,13 @@ private func urls(in text: String, links: [String]) -> [String] {
     return Array(found.prefix(20))
 }
 
+// KakaoTalk 26.9 puts two small pressable buttons under a message that has reactions (measured 2026-11-05, 24pt, no
+// description). Reactions are left out (spec 2), and these buttons must not make the row look like a link card.
+func isReactionButton(_ node: RoomNode) -> Bool {
+    node.role == "AXButton" && node.pressable && !node.hasDescription
+        && node.frame.width <= 28 && node.frame.height <= 28 && abs(node.frame.width - node.frame.height) <= 2
+}
+
 // Reads message rows without guessing: link-card rows are skipped (Sidechat draws its own card from the URL),
 // unrecognized rows become "unknown". A date divider has no readable text, so it becomes a "date" message whose
 // label is read later from a capture. A photo bundle stays one message with every image in it.
@@ -70,7 +77,7 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                                         imageFrames: [cells[0].frame], width: nil, height: nil, urls: [], rowIndex: rowIndex))
             continue
         }
-        if cells.filter({ $0.role == "AXButton" && $0.pressable }).count >= 2 { continue }
+        if cells.filter({ $0.role == "AXButton" && $0.pressable && !isReactionButton($0) }).count >= 2 { continue }
 
         let isSquare = { (f: CGRect) in abs(f.width - f.height) <= 2 }
         let profile = cells.contains { $0.role == "AXButton" && $0.hasDescription && (34...40).contains($0.frame.width) && isSquare($0.frame) }

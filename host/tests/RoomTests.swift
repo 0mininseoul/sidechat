@@ -74,6 +74,23 @@ enum RoomTests {
         let numbered = RoomRow(cells: [n("AXButton", 14, 2300, 36, 36, description: true), n("AXStaticText", 60, 2300, 40, 18, value: "3 오후반"),
                                        n("AXImage", 58, 2320, 143, 31), n("AXTextArea", 66, 2327, 130, 16, value: "이름")])
         ParserTests.check(parseRoom([numbered], window: window).first?.sender == "3 오후반", "a name starting with a number stays a name")
+        // KakaoTalk 26.9 puts two small pressable buttons under a message that has reactions (measured 2026-11-05). They are
+        // not content, and a message with them is still a message, not a link card.
+        let reaction = { (x: CGFloat, y: CGFloat) in n("AXButton", x, y, 24, 24, pressable: true) }
+        let reacted = RoomRow(cells: [reaction(66, 2490), reaction(94, 2490), n("AXButton", 14, 2400, 36, 36, description: true),
+                                      n("AXStaticText", 300, 2460, 46, 30, value: "99 오후 7:16"), n("AXButton", 340, 2440, 32, 32, description: true),
+                                      n("AXStaticText", 60, 2400, 89, 18, value: "합성 친구"), n("AXImage", 58, 2420, 216, 538),
+                                      n("AXTextArea", 66, 2427, 200, 496, value: "공감이 달린 긴 글...", links: ["https://a.example/r"]), n("AXButton", 58, 2960, 216, 35)])
+        let myReacted = RoomRow(cells: [reaction(250, 2600), reaction(278, 2600), n("AXStaticText", 150, 2560, 48, 16, value: "오후 7:20"),
+                                        n("AXImage", 200, 2540, 160, 31), n("AXTextArea", 207, 2547, 146, 16, value: "내 글에도 공감")])
+        let reactedCard = RoomRow(cells: card.cells + [reaction(168, 1470), reaction(196, 1470)])
+        let withReactions = parseRoom([reacted, myReacted, reactedCard], window: window)
+        ParserTests.check(withReactions.count == 2, "messages with reactions are kept; a link card with reactions is still skipped")
+        ParserTests.check(withReactions.first?.kind == "text" && withReactions.first?.sender == "합성 친구" && withReactions.first?.time == "오후 7:16"
+                          && withReactions.first?.unreadCount == 99 && withReactions.first?.urls == ["https://a.example/r"], "a reacted message keeps its sender, time, count and link")
+        ParserTests.check(withReactions.first?.imageNodes == [7], "a reacted cut text still points at its text area")
+        ParserTests.check(withReactions.last?.mine == true && withReactions.last?.text == "내 글에도 공감", "my reacted message stays mine")
+
         let tableBox = CGRect(x: 0, y: -1400, width: 360, height: 2000)
         let viewBox = CGRect(x: 0, y: 100, width: 360, height: 500)
         ParserTests.check(abs(centredScrollValue(element: CGRect(x: 0, y: -400, width: 200, height: 100), table: tableBox, viewport: viewBox) - 800.0 / 1500.0) < 0.0001, "an element is centred by the scroll bar")
