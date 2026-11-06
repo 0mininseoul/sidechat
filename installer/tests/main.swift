@@ -8,7 +8,7 @@ func check(_ condition: @autoclosure () -> Bool, _ name: String) {
 }
 
 let good = SupportFacts(bundlePath: "/Applications/Sidechat.app", testMode: false, macOSMajor: 26, appleSilicon: true,
-                        preferredLanguage: "ko-KR", twelveHour: true, chromeInstalled: true, kakaoVersion: "26.9.1")
+                        preferredLanguage: "ko-KR", chromeInstalled: true, kakaoVersion: "26.9.1")
 check(supportChecks(good).allSatisfy { $0.level == .ok }, "a supported Mac passes every check")
 check(canContinue(supportChecks(good)), "a supported Mac may continue")
 func level(_ facts: SupportFacts, _ title: String) -> CheckLevel? { supportChecks(facts).first { $0.title.contains(title) }?.level }
@@ -21,7 +21,7 @@ check(level(f, "위치") == .ok, "test mode skips the location rule")
 f = good; f.macOSMajor = 15; check(level(f, "macOS") == .stop, "an older macOS stops")
 f = good; f.appleSilicon = false; check(level(f, "macOS") == .stop, "an Intel Mac stops")
 f = good; f.preferredLanguage = "en-US"; check(level(f, "한국어") == .stop, "a non-Korean display stops")
-f = good; f.twelveHour = false; check(level(f, "한국어") == .stop, "24-hour time stops")
+check(supportChecks(good).contains { $0.title == "한국어 표시" } && !supportChecks(good).contains { $0.title.contains("오전") }, "no clock is required, 24-hour time is fine (2026-11-06)")
 f = good; f.chromeInstalled = false; check(level(f, "Chrome") == .stop, "no Chrome stops")
 f = good; f.kakaoVersion = nil; check(level(f, "카카오톡") == .stop, "no KakaoTalk stops")
 f = good; f.kakaoVersion = "26.10.0"; check(level(f, "카카오톡") == .warn && canContinue(supportChecks(f)), "a newer KakaoTalk warns and continues")

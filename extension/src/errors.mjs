@@ -29,7 +29,7 @@ const HELP = {
   ROOM_MISMATCH: ['열었던 방과 창이 달라 보내지 않았어요. 목록에서 다시 열어 주세요.'],
   ROOM_UNAVAILABLE: ['카카오톡 방 창을 찾을 수 없어요. 목록에서 다시 열어 주세요.'],
   ROOM_TOKEN_INVALID: ['방 연결이 끝났어요. 목록에서 다시 열어 주세요.'],
-  TIME_FORMAT_UNSUPPORTED: ['이 시각 표시는 아직 지원하지 않아요. 시스템 설정에서 24시간제를 끄면 쓸 수 있어요.'],
+  TIME_FORMAT_UNSUPPORTED: ['이 방의 시각 표시를 읽지 못해 보내기를 막았어요. 진단 복사로 알려 주세요.'],
   CAPTURE_DENIED: ['사진을 보려면 화면 기록 권한이 필요해요.'],
   FOCUS_GUARD: ['카카오톡이 앞으로 나와서 동작을 멈췄어요.'],
   KAKAO_INPUT_FOCUSED: ['카카오톡 입력창에 포커스가 있어 방을 열지 않았어요. 카카오톡 채팅 목록을 한 번 눌러 주세요.'],

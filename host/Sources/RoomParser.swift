@@ -28,9 +28,10 @@ struct RoomMessage: Equatable {
     let rowIndex: Int
 }
 
-private let timePattern = "\\A(오전|오후) \\d{1,2}:\\d{2}\\z"
+// "오후 2:05", or "14:05" on a Mac set to 24-hour time (2026-11-06 user request).
+private let timePattern = "\\A(?:(?:오전|오후) \\d{1,2}|[01]?\\d|2[0-3]):[0-5]\\d\\z"
 private let countPattern = "\\A\\d{1,3}\\z"
-private let countedTimePattern = "\\A\\d{1,3}\\s+(오전|오후) \\d{1,2}:\\d{2}\\z"
+private let countedTimePattern = "\\A\\d{1,3}\\s+(?:(?:오전|오후) \\d{1,2}|[01]?\\d|2[0-3]):[0-5]\\d\\z"
 // Any clock on its own, in a format this build may not know, with or without a count before it.
 private let bareTimePattern = "\\A(\\d{1,3}\\s+)?((오전|오후|AM|PM|am|pm)\\s*)?\\d{1,2}:\\d{2}(:\\d{2})?(\\s*(AM|PM|am|pm))?\\z"
 private let urlPattern = try! NSRegularExpression(pattern: "https?://[^\\s<>\"']+")
@@ -62,6 +63,9 @@ func isReactionButton(_ node: RoomNode) -> Bool {
     node.role == "AXButton" && node.pressable && !node.hasDescription
         && node.frame.width <= 28 && node.frame.height <= 28 && abs(node.frame.width - node.frame.height) <= 2
 }
+
+// KakaoTalk's mark of where the reader stopped. It comes as a text with no sender, time or count of its own.
+let readMarkerText = "여기까지 읽었습니다"
 
 // Reads message rows without guessing: link-card rows are skipped (Sidechat draws its own card from the URL),
 // unrecognized rows become "unknown". A date divider has no readable text, so it becomes a "date" message whose
@@ -98,6 +102,14 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let imageFrames = contentImages.map { cells[$0].frame }
         let main = textAreas.first?.frame ?? imageFrames.dropFirst().reduce(imageFrames.first) { $0?.union($1) }
         let mine = (main?.midX ?? 0) > window.midX
+        // The read marker is a divider (2026-11-06 user report). A message someone sends with the same words has a time,
+        // a count or a name with it, or comes from me.
+        if !mine, !profile, time == nil, count == nil, contentImages.isEmpty, links.isEmpty, textAreas.count == 1,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".")) == readMarkerText {
+            messages.append(RoomMessage(kind: "system", mine: false, sender: nil, time: nil, text: readMarkerText, unreadCount: nil, imageNodes: [],
+                                        imageFrames: [], width: nil, height: nil, urls: [], rowIndex: rowIndex))
+            continue
+        }
         let sender: String? = mine ? nil : (profile ? names.first?.value : lastSender)
         if !mine { lastSender = sender }
         let base = { (kind: String, text: String?, images: [Int]) -> RoomMessage in

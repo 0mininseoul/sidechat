@@ -231,6 +231,9 @@ function content(message, room, handlers, tail = null) {
 
 export const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
 
+// KakaoTalk marks where the reader stopped; the host sends it as a system line with this text (spec 7.23).
+export const isReadMarker = message => message.kind === 'system' && message.text === '여기까지 읽었습니다';
+
 export function renderThread(container, room, handlers) {
   const out = [];
   if (room.loading && !room.messages.length) {
@@ -241,8 +244,11 @@ export function renderThread(container, room, handlers) {
     return;
   }
   let group = null;
+  // KakaoTalk's own marker stands in for the panel's, so the thread never shows two.
+  const marked = room.messages.some(isReadMarker);
   room.messages.forEach((message, index) => {
-    if (index === room.firstUnreadIndex) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
+    if (index === room.firstUnreadIndex && !marked) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
+    if (isReadMarker(message)) { out.push(element('div', 'unread-line', message.text)); group = null; return; }
     if (message.kind === 'date') {
       const entry = message.itemId ? room.dates?.[message.itemId] : null;
       const label = message.text ?? (entry?.status === 'ready' ? entry.text : '');

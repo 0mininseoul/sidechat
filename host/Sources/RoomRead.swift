@@ -39,6 +39,21 @@ func centredScrollValue(element: CGRect, table: CGRect, viewport: CGRect) -> Dou
     return Double(min(max(top / (table.height - viewport.height), 0), 1))
 }
 
+// KakaoTalk gives rows it has not drawn yet an estimated height, so one jump to a far element can land short or long
+// and draw the rows on the way, which moves it (2026-11-06 user report). Each try centres the element where it is now,
+// until it is wholly in view or the tries run out. `inView` is nil when the element has no frame.
+func scrollUntilShown(tries: Int, inView: () -> Bool?, centre: () -> Bool, settle: () -> Void) -> (moved: Bool, shown: Bool) {
+    var moved = false
+    for _ in 0..<tries {
+        guard let shown = inView() else { return (moved, false) }
+        if shown { return (moved, true) }
+        guard centre() else { return (moved, false) }
+        moved = true
+        settle()
+    }
+    return (moved, inView() == true)
+}
+
 // Rows for an 'older' read: the batch above the oldest row already delivered, plus a few delivered rows so the
 // extension can line the two reads up. Without a known oldest row every loaded row is read.
 func olderRowRange(oldest: Int?, count: Int) -> Range<Int> {

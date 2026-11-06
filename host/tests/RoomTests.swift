@@ -91,11 +91,52 @@ enum RoomTests {
         ParserTests.check(withReactions.first?.imageNodes == [7], "a reacted cut text still points at its text area")
         ParserTests.check(withReactions.last?.mine == true && withReactions.last?.text == "내 글에도 공감", "my reacted message stays mine")
 
+        // KakaoTalk marks where the reader stopped with a text "여기까지 읽었습니다." and no sender, time or count of its own
+        // (2026-11-06 user report). It is a divider, not a message; a message someone sends with that text keeps its time.
+        let marker = RoomRow(cells: [n("AXTextArea", 130, 2800, 120, 16, value: "여기까지 읽었습니다.")])
+        let markerInBubble = RoomRow(cells: [n("AXImage", 58, 2830, 143, 31), n("AXTextArea", 66, 2837, 130, 16, value: "여기까지 읽었습니다")])
+        let typed = other(name: nil, text: "여기까지 읽었습니다.", time: "오후 2:41")
+        let marked = parseRoom([other(name: "합성 친구", text: "앞", time: nil), marker, other(name: nil, text: "뒤", time: "오후 2:40"), markerInBubble, typed], window: window)
+        ParserTests.check(marked.map(\.kind) == ["text", "system", "text", "system", "text"], "the read marker is a divider; a typed message with its text stays a message")
+        ParserTests.check(marked[1].text == "여기까지 읽었습니다" && marked[1].sender == nil && !marked[1].mine && marked[1].imageNodes.isEmpty, "the divider carries a fixed text and no sender")
+        ParserTests.check(marked[2].sender == "합성 친구" && marked[4].sender == "합성 친구", "the message after the marker keeps the sender before it")
+
+        // With 24-hour time KakaoTalk shows "14:05", and "1 14:05" while one person has yet to read (2026-11-06 user request).
+        let day = parseRoom([other(name: "합성 친구", text: "오후 두 시", time: "14:05"), other(name: nil, text: "아침", time: "9:05"),
+                             RoomRow(cells: [n("AXStaticText", 150, 2740, 48, 30, value: "1 14:07"), n("AXImage", 200, 2720, 160, 31), n("AXTextArea", 207, 2727, 146, 16, value: "내 글")])], window: window)
+        ParserTests.check(day.map(\.time) == ["14:05", "9:05", "14:07"], "24-hour times are read as times")
+        ParserTests.check(day.first?.sender == "합성 친구" && day.last?.unreadCount == 1 && day.last?.mine == true, "a 24-hour time with an unread count splits into both")
+
         let tableBox = CGRect(x: 0, y: -1400, width: 360, height: 2000)
         let viewBox = CGRect(x: 0, y: 100, width: 360, height: 500)
         ParserTests.check(abs(centredScrollValue(element: CGRect(x: 0, y: -400, width: 200, height: 100), table: tableBox, viewport: viewBox) - 800.0 / 1500.0) < 0.0001, "an element is centred by the scroll bar")
         ParserTests.check(centredScrollValue(element: CGRect(x: 0, y: -1390, width: 200, height: 100), table: tableBox, viewport: viewBox) == 0, "an element near the top stops at the top")
         ParserTests.check(centredScrollValue(element: CGRect(x: 0, y: 550, width: 200, height: 40), table: tableBox, viewport: viewBox) == 1, "an element near the bottom stops at the bottom")
+
+        // Rows KakaoTalk has not drawn carry estimated heights: the photo sits 400pt lower than its frame said once the
+        // rows around it are drawn (2026-11-06 user report: an earlier photo failed and KakaoTalk showed somewhere else).
+        final class Table {
+            var value = 1.0, drawn = false
+            let viewport = CGRect(x: 0, y: 100, width: 360, height: 500)
+            var height: CGFloat { drawn ? 4400 : 4000 }
+            var photo: CGRect { CGRect(x: 0, y: viewport.minY - CGFloat(value) * (height - viewport.height) + (drawn ? 2000 : 1600), width: 210, height: 100) }
+            var frame: CGRect { CGRect(x: 0, y: viewport.minY - CGFloat(value) * (height - viewport.height), width: 360, height: height) }
+        }
+        let shifting = Table()
+        var centred = 0
+        let found = scrollUntilShown(tries: 4, inView: { shifting.viewport.contains(shifting.photo) }, centre: {
+            shifting.value = centredScrollValue(element: shifting.photo, table: shifting.frame, viewport: shifting.viewport)
+            shifting.drawn = true
+            centred += 1
+            return true
+        }, settle: {})
+        ParserTests.check(found.moved && found.shown && centred == 2, "a photo the first jump misses is centred again where it now is")
+        let gone = scrollUntilShown(tries: 4, inView: { nil }, centre: { true }, settle: {})
+        ParserTests.check(!gone.moved && !gone.shown, "an element with no frame is not scrolled to")
+        var stuck = 0
+        let never = scrollUntilShown(tries: 3, inView: { false }, centre: { stuck += 1; return true }, settle: {})
+        ParserTests.check(never.moved && !never.shown && stuck == 3, "tries stop after the limit")
+        ParserTests.check(scrollUntilShown(tries: 4, inView: { true }, centre: { false }, settle: {}) == (false, true), "an element already in view is left alone")
         ParserTests.check(more[4].kind == "unknown" && more[4].sender == "합성 친구", "unknown row is reported, not guessed")
         let box = more[1]
         let json = messageJSON(box, imageIds: ["a", "b", "c"], itemId: "a")

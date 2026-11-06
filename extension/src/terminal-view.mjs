@@ -1,12 +1,15 @@
 import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
-import { SENDING_TEXT, linkedText, looksCut, photo, whenSeen, outboxText } from './view-room.mjs';
+import { SENDING_TEXT, isReadMarker, linkedText, looksCut, photo, whenSeen, outboxText } from './view-room.mjs';
 
 // The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
 // is pressed. Date dividers are still read once in view, since they show only a date.
 const NO_TIME = '--:--';
 
 export function clock(time) {
+  // A Mac set to 24-hour time shows KakaoTalk's times that way already.
+  const plain = /^(\d{1,2}):(\d{2})$/.exec(time?.trim() ?? '');
+  if (plain && Number(plain[1]) < 24) return `${plain[1].padStart(2, '0')}:${plain[2]}`;
   const found = /^(오전|오후) (\d{1,2}):(\d{2})$/.exec(time?.trim() ?? '');
   if (!found) return NO_TIME;
   const hour = Number(found[2]) % 12 + (found[1] === '오후' ? 12 : 0);
@@ -94,9 +97,11 @@ export function renderTerminal(container, room, handlers, opened) {
     return;
   }
   const out = [];
+  const marked = room.messages.some(isReadMarker);
   terminalLines(room.messages).forEach((line, index) => {
     const { message } = line;
-    if (index === room.firstUnreadIndex) out.push(element('div', 'term-rule', '여기서부터 안 읽은 메시지'));
+    if (index === room.firstUnreadIndex && !marked) out.push(element('div', 'term-rule', '여기서부터 안 읽은 메시지'));
+    if (isReadMarker(message)) { out.push(element('div', 'term-rule', message.text)); return; }
     if (message.kind === 'date') {
       const entry = message.itemId ? room.dates?.[message.itemId] : null;
       // Until its label is read, a date shows as a bare rule, which is also what asks for the label once in view.

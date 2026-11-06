@@ -48,6 +48,9 @@ test('KakaoTalk times read as a 24-hour clock', () => {
   assert.equal(clock('오후 1:05'), '13:05');
   assert.equal(clock('오전 9:05'), '09:05');
   assert.equal(clock('오전 12:10'), '00:10');
+  // A Mac set to 24-hour time shows KakaoTalk's times that way already.
+  assert.equal(clock('14:05'), '14:05');
+  assert.equal(clock('9:05'), '09:05');
   assert.equal(clock('오후 12:43'), '12:43');
   assert.equal(clock(null), '--:--');
   assert.equal(clock('어제'), '--:--');
@@ -183,4 +186,18 @@ test('a date with no label yet is a plain rule that asks for its label once in v
   assert.deepEqual(asked, [], 'nothing is read before the rule shows');
   seen[0].load();
   assert.deepEqual(asked, ['date-1']);
+});
+
+test("KakaoTalk's read marker is a divider, not a message, and the panel adds no second one", async () => {
+  fakeDom();
+  const { renderThread } = await import('../src/view-room.mjs');
+  const marker = message({ kind: 'system', sender: null, time: null, text: '여기까지 읽었습니다', unreadCount: null });
+  const thread = room([message({ time: null }), marker, message({ text: '뒤' })], { firstUnreadIndex: 2 });
+  for (const render of [renderThread, renderTerminal]) {
+    const container = document.createElement('div');
+    render(container, thread, handlers(), new Set());
+    const rules = container.children.filter(node => ['unread-line', 'term-rule'].includes(node.className));
+    assert.deepEqual(rules.map(node => node.textContent), ['여기까지 읽었습니다'], render.name);
+    assert.ok(!find(container, node => node.className === 'system' || node.className === 'term-dim'), render.name);
+  }
 });

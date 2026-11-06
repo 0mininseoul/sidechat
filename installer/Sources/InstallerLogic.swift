@@ -16,7 +16,6 @@ struct SupportFacts {
     var macOSMajor: Int
     var appleSilicon: Bool
     var preferredLanguage: String
-    var twelveHour: Bool
     var chromeInstalled: Bool
     var kakaoVersion: String?
 }
@@ -33,11 +32,10 @@ func supportChecks(_ f: SupportFacts) -> [SupportCheck] {
     result.append(f.macOSMajor >= 26 && f.appleSilicon
         ? SupportCheck(title: "macOS 26, Apple Silicon", detail: "지원하는 Mac이에요.", level: .ok)
         : SupportCheck(title: "macOS 26, Apple Silicon", detail: "macOS 26 이상과 Apple Silicon Mac에서만 쓸 수 있어요.", level: .stop))
-    result.append(f.preferredLanguage.hasPrefix("ko") && f.twelveHour
-        ? SupportCheck(title: "한국어 표시, 오전/오후 시각", detail: "카카오톡을 읽을 수 있는 설정이에요.", level: .ok)
-        : SupportCheck(title: "한국어 표시, 오전/오후 시각",
-                       detail: f.preferredLanguage.hasPrefix("ko") ? "시스템 설정 › 일반 › 날짜 및 시간에서 24시간제를 꺼 주세요." : "시스템 설정 › 일반 › 언어 및 지역에서 한국어를 첫 언어로 둬 주세요.",
-                       level: .stop))
+    // Either clock works: KakaoTalk's times are read as 오전/오후 or 24-hour (2026-11-06 user request).
+    result.append(f.preferredLanguage.hasPrefix("ko")
+        ? SupportCheck(title: "한국어 표시", detail: "카카오톡을 읽을 수 있는 설정이에요.", level: .ok)
+        : SupportCheck(title: "한국어 표시", detail: "시스템 설정 › 일반 › 언어 및 지역에서 한국어를 첫 언어로 둬 주세요.", level: .stop))
     result.append(f.chromeInstalled
         ? SupportCheck(title: "Chrome", detail: "설치돼 있어요.", level: .ok)
         : SupportCheck(title: "Chrome", detail: "Chrome을 먼저 설치해 주세요.", level: .stop))

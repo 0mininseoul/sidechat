@@ -13,13 +13,11 @@ func currentFacts() -> SupportFacts {
     var arm: Int32 = 0
     var size = MemoryLayout<Int32>.size
     sysctlbyname("hw.optional.arm64", &arm, &size, nil, 0)
-    let hours = Locale.current.hourCycle
     let kakao = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.kakao.KakaoTalkMac")
         .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
     return SupportFacts(bundlePath: Bundle.main.bundlePath, testMode: testHome != nil,
                         macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, appleSilicon: arm == 1,
                         preferredLanguage: Locale.preferredLanguages.first ?? "",
-                        twelveHour: hours == .oneToTwelve || hours == .zeroToEleven,
                         chromeInstalled: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") != nil,
                         kakaoVersion: kakao)
 }
