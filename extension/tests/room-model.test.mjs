@@ -29,7 +29,7 @@ function fakeAdapter() {
       sendPhotos: () => ({ status: 'sent' }),
     },
   };
-  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom', 'openCaptureSettings']) adapter[name] = queue(name);
+  for (const name of ['openRoom', 'readRoom', 'getImage', 'getDate', 'getReply', 'showInKakao', 'getLinkPreview', 'sendText', 'stagePhoto', 'sendPhotos', 'closeRoom', 'openCaptureSettings']) adapter[name] = queue(name);
   return adapter;
 }
 
@@ -628,4 +628,16 @@ test('pressing try again captures the photo even if the view has not reported it
   await room.ensureImage('a');
   await room.ensureImage('a', true, () => false);
   assert.equal(room.state.images.a.status, 'ready');
+});
+
+test('a reply reads whom it answers once, and says so plainly when it cannot', async () => {
+  const { adapter, room } = setup();
+  await room.open(chatA);
+  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '인용한 글' }), () => Promise.reject(new BridgeError('CAPTURE_FAILED'))];
+  await room.ensureReply('r1');
+  await room.ensureReply('r1');
+  await room.ensureReply('r2');
+  assert.deepEqual(room.state.replies.r1, { status: 'ready', to: '합성', quote: '인용한 글' });
+  assert.deepEqual(room.state.replies.r2, { status: 'fallback' });
+  assert.equal(names(adapter).filter(name => name === 'getReply').length, 2);
 });

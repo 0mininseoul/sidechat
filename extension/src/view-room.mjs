@@ -203,16 +203,35 @@ function textPart(part, message, room, handlers, tail) {
   if (tail) text.append(tail);
   holder.append(text);
   if (part.url) holder.append(linkCard(part.url, room, handlers));
-  if (looksCut(message)) holder.append(cutButton(message, handlers));
+  if (looksCut(message) && !message.buttons) holder.append(cutButton(message, handlers));
   return holder;
 }
 
 // `tail` is the time of someone else's message; it goes at the end of a last text that has no card under it.
+// Whom a reply answers and what, as KakaoTalk shows it above the reply (spec 7.26). Read once the reply is in view.
+export function replyLabel(message, room) {
+  const entry = room.replies?.[message.replyId];
+  if (entry?.status !== 'ready') return { to: '답장', quote: entry?.status === 'fallback' ? '카카오톡에서 볼 수 있어요' : '' };
+  return { to: entry.to ? `${entry.to}에게 답장` : '답장', quote: entry.quote ?? '' };
+}
+
+function replyBlock(message, room, handlers) {
+  const { to, quote } = replyLabel(message, room);
+  const block = element('div', 'reply');
+  block.append(element('div', 'reply-to', to));
+  if (quote) block.append(element('div', 'reply-quote', quote));
+  if (!room.replies?.[message.replyId] && handlers.onReply) whenSeen(handlers, block, [`reply:${message.replyId}`], () => handlers.onReply(message.replyId));
+  return block;
+}
+
 function content(message, room, handlers, tail = null) {
   const holder = element('div', 'parts');
+  if (message.replyId) holder.append(replyBlock(message, room, handlers));
   const parts = messageParts(message);
   const last = parts.at(-1);
   holder.placedTail = Boolean(tail && last?.type === 'text' && !last.url);
+  // A channel card's buttons have no readable labels, so they open the card in KakaoTalk (spec 7.27).
+  if (message.buttons && message.itemId) holder.placedTail = false;
   for (const part of parts) {
     if (part.type === 'text') holder.append(textPart(part, message, room, handlers, holder.placedTail && part === last ? tail : null));
     else if (part.type === 'photo') holder.append(photo(message, room, handlers, '사진'));
@@ -226,12 +245,18 @@ function content(message, room, handlers, tail = null) {
     } else if (part.type === 'file') holder.append(element('div', 'chip-box', `파일 · ${part.name}`));
     else holder.append(element('div', 'chip-box', '카카오톡에서 확인할 수 있는 메시지'));
   }
+  if (message.buttons && message.itemId) {
+    const open = element('button', 'cut', '카카오톡에서 열기');
+    open.type = 'button';
+    open.addEventListener('click', () => handlers.onShow(message.itemId));
+    holder.append(open);
+  }
   return holder;
 }
 
 export const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
 
-// KakaoTalk marks where the reader stopped; the host sends it as a system line with this text (spec 7.23).
+// KakaoTalk marks where the reader stopped; the host sends it as a system line with this text (spec 7.24).
 export const isReadMarker = message => message.kind === 'system' && message.text === '여기까지 읽었습니다';
 
 export function renderThread(container, room, handlers) {

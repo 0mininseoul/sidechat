@@ -112,6 +112,14 @@ enum KakaoApp {
         }
     }
 
+    // Every window on every desktop, for telling which window a key press opened.
+    static func everyWindow(_ app: AXUIElement) -> [AXUIElement] {
+        var windows = listedWindows(app)
+        let current = [kAXMainWindowAttribute, kAXFocusedWindowAttribute].compactMap { copy(app, $0).map { $0 as! AXUIElement } }
+        for found in current + windowsOnOtherSpaces(app) where !windows.contains(where: { CFEqual($0, found) }) { windows.append(found) }
+        return windows
+    }
+
     static func windows(_ app: AXUIElement) -> [AXUIElement] {
         let current = [kAXMainWindowAttribute, kAXFocusedWindowAttribute].compactMap { copy(app, $0).map { $0 as! AXUIElement } }
         return allWindows(listed: listedWindows(app), current: current, isList: isList, same: { CFEqual($0, $1) }) { windowsOnOtherSpaces(app) }

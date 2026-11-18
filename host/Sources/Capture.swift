@@ -46,6 +46,17 @@ func recognizeText(_ image: CGImage) -> String? {
     return text.isEmpty ? nil : String(text.prefix(100))
 }
 
+// The lines of a capture from top to bottom, each as read.
+func recognizeLines(_ image: CGImage) -> [String] {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["ko-KR", "en-US"]
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+        .compactMap { $0.topCandidates(1).first?.string }.prefix(10).map { String($0.prefix(200)) }
+}
+
 struct WindowCandidate {
     let pid: pid_t
     let frame: CGRect

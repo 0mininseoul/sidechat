@@ -34,7 +34,7 @@ final class RoomSession {
     func open(chatId: String, title: String, preview: String?, time: String?, titleRows: Int?, sessionID: String) throws -> [String: Any] {
         let (application, app) = try app()
         let list = try KakaoApp.listWindow(app)
-        let before = KakaoApp.windows(app)
+        let before = KakaoApp.everyWindow(app)
         let sameTitle = before.filter { !KakaoApp.isList($0) && windowIsRoom(title: KakaoApp.string($0, kAXTitleAttribute), room: title) }
         guard sameTitle.count <= 1 else { throw HostError.roomAmbiguous }
         let window: AXUIElement
@@ -55,8 +55,11 @@ final class RoomSession {
                 for _ in 0..<20 {
                     Thread.sleep(forTimeInterval: 0.1)
                     let added = KakaoApp.windows(app).filter { candidate in !before.contains { CFEqual($0, candidate) } && !KakaoApp.isList(candidate) }
-                    if added.count == 1 { return added[0] }
-                    if added.count > 1 { throw HostError.roomAmbiguous }
+                    switch openedWindow(added: added.map(WindowRef.init), named: { self.isRoom($0.window, title) }) {
+                    case .found(let opened): return opened.window
+                    case .ambiguous: throw HostError.roomAmbiguous
+                    case .wait: continue
+                    }
                 }
                 throw HostError.roomUnavailable
             }
@@ -71,6 +74,12 @@ final class RoomSession {
         let draft = input(of: window).flatMap { KakaoApp.string($0, kAXValueAttribute) } ?? ""
         return ["roomToken": token, "title": title, "members": NSNull(),
                 "draft": String(String.UnicodeScalarView(draft.unicodeScalars.prefix(10_000)))]
+    }
+
+    // An accessibility element compared the way the window list compares them.
+    private struct WindowRef: Equatable {
+        let window: AXUIElement
+        static func == (a: WindowRef, b: WindowRef) -> Bool { CFEqual(a.window, b.window) }
     }
 
     private func isRoom(_ window: AXUIElement, _ title: String) -> Bool {
@@ -126,7 +135,7 @@ final class RoomSession {
 
     // Captures one element of a room window (photo or date pill). A loaded element outside the viewport is not
     // drawn, so it is centred first and the room returns to its bottom after.
-    private func capturedElement(token: String, id: String, inset: CGFloat) throws -> CGImage {
+    private func capturedElement(token: String, id: String, inset: CGFloat, part: ((AXUIElement, CGRect) -> CGRect?)? = nil) throws -> CGImage {
         let (application, _) = try app()
         let (window, element) = try element(token: token, id: id)
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
@@ -141,8 +150,13 @@ final class RoomSession {
             }
         }
         guard shown, let elementFrame = KakaoApp.frame(element), viewport.contains(elementFrame) else { throw HostError.captureOffScreen }
+        var shot = elementFrame
+        if let part {
+            guard let inside = part(element, elementFrame) else { throw HostError.captureFailed }
+            shot = inside
+        }
         let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame, number: windowNumber(window))
-        return try crop(capture: capture, scale: scale, window: windowFrame, element: elementFrame, inset: inset)
+        return try crop(capture: capture, scale: scale, window: windowFrame, element: shot, inset: inset)
     }
 
     func image(token: String, imageId: String) throws -> [String: Any] {
@@ -156,6 +170,23 @@ final class RoomSession {
         guard let text = recognizeText(try capturedElement(token: token, id: itemId, inset: 0)).flatMap(dateLabel) else { throw HostError.captureFailed }
         dateTexts["\(token)/\(itemId)"] = text
         return ["text": text]
+    }
+
+    private var replyLabels: [String: [String: Any]] = [:]
+
+    // Reads whom a reply answers and what, from the top of its bubble (spec 7.26). KakaoTalk draws these only.
+    func reply(token: String, itemId: String) throws -> [String: Any] {
+        if let known = replyLabels["\(token)/\(itemId)"] { return known }
+        let quote = try capturedElement(token: token, id: itemId, inset: 0) { bubble, frame in
+            let text = KakaoApp.copy(bubble, kAXParentAttribute).map { KakaoApp.children($0 as! AXUIElement) }?
+                .filter { KakaoApp.role($0) == kAXTextAreaRole }.compactMap(KakaoApp.frame)
+                .first { frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+            return text.flatMap { replyQuoteRect(bubble: frame, text: $0) }
+        }
+        guard let label = replyLabel(lines: recognizeLines(quote)) else { throw HostError.captureFailed }
+        let data: [String: Any] = ["to": label.to as Any? ?? NSNull(), "quote": label.quote as Any? ?? NSNull()]
+        replyLabels["\(token)/\(itemId)"] = data
+        return data
     }
 
     func show(token: String, itemId: String) throws -> [String: Any] {
@@ -295,29 +326,82 @@ final class RoomSession {
         return values as? [AnyObject]
     }
 
+    private func node(_ part: AXUIElement, nested: Bool = false) -> (node: RoomNode, children: [AXUIElement]) {
+        guard let values = multi(part, partAttributes).flatMap(decodePart) else {
+            return (RoomNode(role: "", frame: .zero, value: nil, hasDescription: false, pressable: false, links: [], nested: nested), [])
+        }
+        var pressable = false
+        if values.role == kAXButtonRole {
+            var actions: CFArray?
+            AXUIElementCopyActionNames(part, &actions)
+            pressable = ((actions as? [String]) ?? []).contains(kAXPressAction)
+        }
+        let links = values.role == kAXTextAreaRole ? values.children.compactMap { link -> String? in
+            guard let pair = multi(link, [kAXURLAttribute, kAXTitleAttribute] as CFArray), pair.count == 2 else { return nil }
+            return (pair[0] as? URL)?.absoluteString ?? (pair[1] as? String)
+        } : []
+        return (RoomNode(role: values.role, frame: values.frame,
+                         value: [kAXStaticTextRole, kAXTextAreaRole].contains(values.role) ? values.value : nil,
+                         hasDescription: !(values.description ?? "").isEmpty, pressable: pressable, links: links,
+                         nested: nested), values.children)
+    }
+
+    // A channel's carousel keeps its cards in a scroll area of about 45 parts. Reading them all took minutes in a window
+    // on another desktop, which answers each call in about 120 ms (measured 2026-11-07), so only the first card is
+    // read, once per carousel, and its frames follow the scroll area afterwards. One read takes in at most
+    // `newStripsPerRead` new carousels; the rest stay unread ("unknown") until a later read (spec 7.27).
+    private var strips: [(strip: AXUIElement, origin: CGPoint, nodes: [RoomNode], elements: [AXUIElement])] = []
+
+    private let newStripsPerRead = 3
+
+    private func stripParts(_ strip: AXUIElement, frame: CGRect, children: [AXUIElement], mayRead: Bool) -> (nodes: [RoomNode], elements: [AXUIElement])? {
+        if let known = strips.first(where: { CFEqual($0.strip, strip) }) {
+            let dx = frame.minX - known.origin.x, dy = frame.minY - known.origin.y
+            return (known.nodes.map { node in
+                RoomNode(role: node.role, frame: node.frame.offsetBy(dx: dx, dy: dy), value: node.value, hasDescription: node.hasDescription,
+                         pressable: node.pressable, links: node.links, nested: true)
+            }, known.elements)
+        }
+        guard mayRead else { return nil }
+        // The first card ends where the next card's bubble begins: a tall pressable button after some text.
+        var nodes: [RoomNode] = []
+        var elements: [AXUIElement] = []
+        for child in children.prefix(16) where KakaoApp.role(child) != kAXScrollBarRole {
+            let read = node(child, nested: true).node
+            if read.role == kAXButtonRole, read.pressable, read.frame.height >= 100, nodes.contains(where: { $0.role == kAXTextAreaRole }) { break }
+            nodes.append(read)
+            elements.append(child)
+        }
+        strips.append((strip, frame.origin, nodes, elements))
+        if strips.count > 60 { strips.removeFirst() }
+        return (nodes, elements)
+    }
+
     private func readRows(_ rows: ArraySlice<AXUIElement>) -> (rows: [RoomRow], elements: [[AXUIElement]]) {
         var parsed: [RoomRow] = []
         var elements: [[AXUIElement]] = []
-        for row in rows.prefix(600) {
-            guard let cell = KakaoApp.children(row).first else { parsed.append(RoomRow(cells: [])); elements.append([]); continue }
+        var newStrips = 0
+        // Newest rows first, so the carousels the reader sees first are read first.
+        for row in rows.prefix(600).reversed() {
+            guard let cell = KakaoApp.children(row).first else { parsed.insert(RoomRow(cells: []), at: 0); elements.insert([], at: 0); continue }
             let parts = KakaoApp.children(cell)
-            elements.append(parts)
-            parsed.append(RoomRow(cells: parts.map { part in
-                guard let values = multi(part, partAttributes).flatMap(decodePart) else { return RoomNode(role: "", frame: .zero, value: nil, hasDescription: false, pressable: false, links: []) }
-                var pressable = false
-                if values.role == kAXButtonRole {
-                    var actions: CFArray?
-                    AXUIElementCopyActionNames(part, &actions)
-                    pressable = ((actions as? [String]) ?? []).contains(kAXPressAction)
+            var rowElements = parts
+            var cells: [RoomNode] = []
+            var nestedNodes: [RoomNode] = []
+            for part in parts {
+                let (node, children) = node(part)
+                cells.append(node)
+                if node.role == kAXScrollAreaRole, !children.isEmpty {
+                    let known = strips.contains { CFEqual($0.strip, part) }
+                    if let strip = stripParts(part, frame: node.frame, children: children, mayRead: newStrips < newStripsPerRead) {
+                        if !known { newStrips += 1 }
+                        nestedNodes += strip.nodes
+                        rowElements += strip.elements
+                    }
                 }
-                let links = values.role == kAXTextAreaRole ? values.children.compactMap { link -> String? in
-                    guard let pair = multi(link, [kAXURLAttribute, kAXTitleAttribute] as CFArray), pair.count == 2 else { return nil }
-                    return (pair[0] as? URL)?.absoluteString ?? (pair[1] as? String)
-                } : []
-                return RoomNode(role: values.role, frame: values.frame,
-                                value: [kAXStaticTextRole, kAXTextAreaRole].contains(values.role) ? values.value : nil,
-                                hasDescription: !(values.description ?? "").isEmpty, pressable: pressable, links: links)
-            }))
+            }
+            elements.insert(rowElements, at: 0)
+            parsed.insert(RoomRow(cells: cells + nestedNodes), at: 0)
         }
         return (parsed, elements)
     }
@@ -352,7 +436,8 @@ final class RoomSession {
         if let first = range.first, index(all).map({ first < $0 }) ?? true { oldestRow[token] = all[first] }
         var messages: [[String: Any]] = parseRoom(rows, window: frame).map { message in
             let ids = message.imageNodes.map { id(for: elements[message.rowIndex][$0], token: token) }
-            return messageJSON(message, imageIds: message.kind == "photo" ? ids : [], itemId: ids.first)
+            let replyId = message.replyNode.map { id(for: elements[message.rowIndex][$0], token: token) }
+            return messageJSON(message, imageIds: message.kind == "photo" ? ids : [], itemId: ids.first, replyId: replyId)
         }
         messages = position == "bottom" ? Array(messages.suffix(400)) : Array(messages.prefix(400))
         var data: [String: Any] = ["messages": messages, "atStart": atStart, "observedAt": ISO8601DateFormatter().string(from: Date())]

@@ -4,8 +4,9 @@ import CoreGraphics
 // Synthetic room rows shaped like the stage-0 findings (spec 12a). No real content.
 enum RoomTests {
     static let window = CGRect(x: 1000, y: 40, width: 380, height: 760)
-    static func n(_ role: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, value: String? = nil, description: Bool = false, pressable: Bool = false, links: [String] = []) -> RoomNode {
-        RoomNode(role: role, frame: CGRect(x: window.minX + x, y: y, width: w, height: h), value: value, hasDescription: description, pressable: pressable, links: links)
+    static func n(_ role: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, value: String? = nil, description: Bool = false, pressable: Bool = false, links: [String] = [],
+                  nested: Bool = false) -> RoomNode {
+        RoomNode(role: role, frame: CGRect(x: window.minX + x, y: y, width: w, height: h), value: value, hasDescription: description, pressable: pressable, links: links, nested: nested)
     }
     static func other(name: String?, text: String, time: String?) -> RoomRow {
         var cells: [RoomNode] = []
@@ -100,6 +101,89 @@ enum RoomTests {
         ParserTests.check(marked.map(\.kind) == ["text", "system", "text", "system", "text"], "the read marker is a divider; a typed message with its text stays a message")
         ParserTests.check(marked[1].text == "여기까지 읽었습니다" && marked[1].sender == nil && !marked[1].mine && marked[1].imageNodes.isEmpty, "the divider carries a fixed text and no sender")
         ParserTests.check(marked[2].sender == "합성 친구" && marked[4].sender == "합성 친구", "the message after the marker keeps the sender before it")
+
+        // A reply draws "…에게 답장" and the quoted text inside its bubble, above the text, and exposes neither (measured
+        // 2026-11-07: bubble 81pt, text 16pt starting 57pt below the bubble's top; a plain text starts 8pt below it).
+        let reply = RoomRow(cells: [n("AXButton", 14, 3000, 36, 36, description: true), n("AXStaticText", 60, 3000, 21, 18, value: "합성 친구"),
+                                    n("AXStaticText", 290, 3060, 53, 30, value: "오후 12:50"), n("AXImage", 58, 3024, 213, 81), n("AXTextArea", 66, 3081, 200, 16, value: "답장 본문")])
+        let longText = RoomRow(cells: [n("AXImage", 58, 3200, 288, 458), n("AXTextArea", 66, 3208, 275, 416, value: "긴 글..."), n("AXButton", 60, 3624, 287, 35)])
+        let myReply = RoomRow(cells: [n("AXStaticText", 150, 3360, 48, 16, value: "오후 12:52"), n("AXImage", 200, 3300, 160, 70), n("AXTextArea", 207, 3346, 146, 16, value: "내 답장")])
+        let replies = parseRoom([reply, longText, myReply], window: window)
+        ParserTests.check(replies.map(\.kind) == ["text", "text", "text"] && replies[0].text == "답장 본문" && replies[0].sender == "합성 친구", "a reply is still a text from its sender")
+        ParserTests.check(replies[0].replyNode == 3 && replies[2].replyNode == 1 && replies[2].mine, "a reply points at its bubble, mine too")
+        ParserTests.check(replies[1].replyNode == nil, "a long text with a show-all button is not a reply")
+        ParserTests.check(messageJSON(replies[0], imageIds: [], itemId: nil, replyId: "item-9")["replyId"] as? String == "item-9"
+                          && messageJSON(replies[1], imageIds: [], itemId: nil, replyId: nil)["replyId"] is NSNull, "the reply id goes out, or null")
+        let quote = replyQuoteRect(bubble: CGRect(x: 58, y: 3024, width: 269, height: 81), text: CGRect(x: 66, y: 3081, width: 256, height: 16))
+        ParserTests.check(quote == CGRect(x: 58, y: 3024, width: 269, height: 55), "the quote is the bubble above the text")
+        ParserTests.check(replyQuoteRect(bubble: CGRect(x: 0, y: 0, width: 100, height: 31), text: CGRect(x: 8, y: 8, width: 80, height: 16)) == nil, "no quote above a plain text")
+        let label = replyLabel(lines: ["합성 친구에게 답장", "합성 인용의 앞줄", "합성 인용의 뒷줄..."])
+        ParserTests.check(label?.to == "합성 친구" && label?.quote == "합성 인용의 앞줄 합성 인용의 뒷줄...", "the reply label names whom it answers and what")
+        ParserTests.check(replyLabel(lines: ["사진"])?.to == nil && replyLabel(lines: ["사진"])?.quote == "사진", "a quote without a readable label keeps the quote")
+        ParserTests.check(replyLabel(lines: ["  "]) == nil && replyLabel(lines: []) == nil, "nothing read is nothing")
+        ParserTests.check(replyLabel(lines: ["나에게 답장"])?.to == "나" && replyLabel(lines: ["나에게 답장"])?.quote == nil, "a label alone is kept")
+
+        // KakaoTalk's notices (someone joined or left, the read marker) are a text area with no bubble, name or time.
+        let joined = RoomRow(cells: [n("AXTextArea", 124, 3500, 132, 15, value: "합성 친구님이 들어왔습니다.")])
+        let notices = parseRoom([other(name: "합성 친구", text: "앞", time: nil), joined, other(name: nil, text: "뒤", time: "오후 3:00")], window: window)
+        ParserTests.check(notices.map(\.kind) == ["text", "system", "text"] && notices[1].text == "합성 친구님이 들어왔습니다." && notices[1].sender == nil, "a bare text area is a notice")
+        ParserTests.check(notices[2].sender == "합성 친구", "the message after a notice keeps the sender before it")
+
+        // Business messages from KakaoTalk channels (measured 2026-11-07 in three channel rooms, structure only). A card has
+        // two pressable buttons of one frame as its bubble, an image, a body and its buttons, whose labels are not exposed.
+        let b = { (x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) in n("AXButton", x, y, w, h, pressable: true) }
+        let channelCard = RoomRow(cells: [n("AXButton", 14, 4000, 36, 36, description: true), n("AXStaticText", 60, 4000, 60, 18, value: "합성 채널"),
+                                   n("AXStaticText", 280, 4400, 52, 16, value: "오후 2:10"), b(58, 4020, 212, 410), b(58, 4020, 212, 410), b(58, 4020, 212, 160),
+                                   n("AXImage", 58, 4020, 212, 160), n("AXTextArea", 69, 4190, 190, 120, value: "주문이 접수됐어요."), b(59, 4320, 210, 78),
+                                   n("AXStaticText", 58, 4410, 212, 16, value: "알림톡 안내 문구")])
+        let above = RoomRow(cells: [n("AXTextArea", 18, 3950, 344, 45, value: "채널 안내 문구"), n("AXButton", 9, 3944, 362, 58, pressable: true)])
+        let business = parseRoom([above, channelCard], window: window)
+        ParserTests.check(business.map(\.kind) == ["system", "photo", "text"], "a channel card is a photo and its text, under a notice line")
+        ParserTests.check(business[1].sender == "합성 채널" && business[1].imageNodes == [6] && business[2].time == "오후 2:10", "the card keeps its channel, time and image")
+        ParserTests.check(business[2].text == "주문이 접수됐어요." && business[2].buttons && business[2].imageNodes == [8], "the card's text points at its buttons; its footer is left out")
+        ParserTests.check(messageJSON(business[2], imageIds: [], itemId: "item-4")["buttons"] as? Bool == true
+                          && messageJSON(business[0], imageIds: [], itemId: nil)["buttons"] as? Bool == false, "buttons go out as a flag")
+        let linkCard = RoomRow(cells: [n("AXButton", 168, 1100, 212, 361, pressable: true), n("AXButton", 168, 1100, 212, 329, pressable: true),
+                                       n("AXTextArea", 179, 1300, 190, 15, value: "카드 제목"), n("AXButton", 169, 1340, 210, 38, pressable: true)])
+        ParserTests.check(parseRoom([linkCard], window: window).isEmpty, "a link card whose two buttons differ is still skipped")
+
+        // An item alert: a title, fields and a small badge image with a description, which is not a photo.
+        let alert = RoomRow(cells: [n("AXButton", 14, 4500, 36, 36, description: true), n("AXStaticText", 280, 4700, 48, 16, value: "오후 2:12"),
+                                    n("AXStaticText", 60, 4500, 58, 18, value: "합성 채널"), n("AXStaticText", 68, 4522, 192, 17, value: "알림 제목"),
+                                    n("AXTextArea", 66, 4545, 200, 60, value: "항목 내용"), n("AXStaticText", 68, 4610, 192, 17, value: "아래 안내"),
+                                    n("AXImage", 230, 4500, 34, 34, description: true)])
+        let alertParsed = parseRoom([alert], window: window)
+        ParserTests.check(alertParsed.map(\.kind) == ["text"] && alertParsed[0].text == "알림 제목\n항목 내용" && alertParsed[0].sender == "합성 채널", "an item alert is its title and fields, without the badge or footer")
+
+        // A carousel: cards side by side in a scroll area, read as nested parts. Only a card wholly inside the window
+        // can be captured.
+        var strip: [RoomNode] = [n("AXButton", 14, 5000, 36, 36, description: true), n("AXStaticText", 60, 5000, 83, 18, value: "(광고) 합성 채널"),
+                                 n("AXStaticText", 280, 5500, 54, 16, value: "오후 2:20"), n("AXScrollArea", 0, 5020, 380, 495),
+                                 n("AXButton", 330, 5250, 37, 40, pressable: true), n("AXStaticText", 60, 5520, 113, 16, value: "아래 안내")]
+        for (i, x) in [CGFloat(58), 280].enumerated() {
+            strip += [n("AXButton", x, 5020, 212, 497, pressable: true, nested: true), n("AXButton", x, 5020, 212, 497, pressable: true, nested: true),
+                      n("AXButton", x, 5020, 212, 282, pressable: true, nested: true), n("AXImage", x, 5020, 212, 282, nested: true),
+                      n("AXButton", x, 5302, 212, 42, pressable: true, nested: true), n("AXStaticText", x + 10, 5312, 192, 18, value: "카드 \(i + 1) 제목", nested: true),
+                      n("AXTextArea", x + 11, 5340, 190, 100, value: "카드 \(i + 1) 설명", nested: true), n("AXButton", x + 1, 5450, 210, 34, pressable: true, nested: true),
+                      n("AXStaticText", x + 11, 5490, 190, 17, value: "카드 \(i + 1) 끝", nested: true)]
+        }
+        let carousel = parseRoom([RoomRow(cells: strip)], window: window)
+        ParserTests.check(carousel.map(\.kind) == ["photo", "text", "text"], "a carousel is its cards; only the card in view brings its image")
+        ParserTests.check(carousel[0].imageNodes == [9] && carousel[1].text == "카드 1 제목\n카드 1 설명\n카드 1 끝" && carousel[1].imageNodes == [13] && carousel[1].buttons, "a card is its title, text and buttons")
+        ParserTests.check(carousel[2].text == "카드 2 제목\n카드 2 설명\n카드 2 끝" && carousel.allSatisfy { $0.sender == "(광고) 합성 채널" && $0.time == "오후 2:20" }, "every card keeps the channel and time")
+        // The host reads only a carousel's first card; that alone is a photo and a text with buttons.
+        let firstCard = parseRoom([RoomRow(cells: Array(strip.prefix(15)))], window: window)
+        ParserTests.check(firstCard.map(\.kind) == ["photo", "text"] && firstCard[1].buttons, "a carousel read to its first card shows that card")
+        let unread = parseRoom([RoomRow(cells: Array(strip.prefix(6)))], window: window)
+        ParserTests.check(unread.map(\.kind) == ["unknown"] && unread[0].sender == "(광고) 합성 채널", "a carousel not read yet is shown as one to see in KakaoTalk")
+
+        // Opening a room: windows on other desktops can show up beside the new one (2026-11-18: three channel rooms
+        // stopped with ROOM_AMBIGUOUS and stayed open). The new window is the one with the room's name.
+        ParserTests.check(openedWindow(added: ["방"], named: { $0 == "방" }) == .found("방"), "one new window is the room")
+        ParserTests.check(openedWindow(added: ["다른 데스크탑 1", "방", "다른 데스크탑 2"], named: { $0 == "방" }) == .found("방"), "of several new windows the named one is the room")
+        ParserTests.check(openedWindow(added: ["제목 없음", "또 제목 없음"], named: { _ in false }) == .wait, "new windows still without a name are waited for")
+        ParserTests.check(openedWindow(added: [String](), named: { _ in true }) == .wait, "no new window yet is waited for")
+        ParserTests.check(openedWindow(added: ["방", "방"], named: { $0 == "방" }) == .ambiguous, "two new windows with the room's name are refused")
 
         // With 24-hour time KakaoTalk shows "14:05", and "1 14:05" while one person has yet to read (2026-11-06 user request).
         let day = parseRoom([other(name: "합성 친구", text: "오후 두 시", time: "14:05"), other(name: nil, text: "아침", time: "9:05"),

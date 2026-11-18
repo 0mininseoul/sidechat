@@ -34,6 +34,7 @@
 | `getRoomMessages` | `{roomToken, position: "bottom" \| "older"}` |
 | `getRoomImage` | `{roomToken, imageId}` |
 | `getRoomDate` | `{roomToken, itemId}` |
+| `getRoomReply` | `{roomToken, itemId}` (a message's `replyId`; from 0.1.13) |
 | `showInKakao` | `{roomToken, itemId}` |
 | `getLinkPreview` | `{url}` (http or https, at most 2048 characters) |
 | `sendMessage` | `{roomToken, text (1–10,000 code points), draftAtOpen (0–10,000), requestId}` |
@@ -91,6 +92,7 @@ All IDs and tokens use the request ID pattern.
 | `getRoomMessages` | `{messages ≤ 400, atStart, observedAt}` |
 | `getRoomImage` | `{mime: "image/jpeg", base64, width, height}` |
 | `getRoomDate` | `{text}` (the date read from a date-divider capture, 1–100 characters) |
+| `getRoomReply` | `{to, quote}`: whom a reply answers (≤ 200 characters) and what it quotes (≤ 300), read from the top of its bubble; either may be `null`, not both |
 | `showInKakao` | `{shown: true}` |
 | `getLinkPreview` | `{url, title \| null, description \| null, siteName \| null, image \| null}` |
 | `openCaptureSettings` | `{opened: true}` |
@@ -106,10 +108,12 @@ All IDs and tokens use the request ID pattern.
 **Usage (spec 7.10):** `setUsage` needs no lock and touches only `~/Library/Application Support/Sidechat/usage.json`. The first `consent: true` makes a random install ID; `consent: false` drops the stored numbers and keeps the ID. While consent is true the host counts `claimHost` (panel), `openRoom` (room) and sent or unconfirmed `sendMessage` (1) and `sendPhotos` (photos), and keeps the reported theme for the day. After `claimHost` it posts each finished day once to the build's receiver as `{installId, date, appVersion, panelOpens, roomOpens, messagesSent, theme}` and removes a day only when the receiver answers `{"ok": true}`. Days run from midnight to midnight in Korea (Asia/Seoul) whatever the Mac's time zone; the receiver stores its own time of receipt as KST text. Nothing from a conversation is stored or sent. From 0.1.7 the panel sends only `theme` (and reads the install ID for diagnostics); consent is changed in the installer app's `사용량 설정…` menu, which writes the same file.
 
 Each message in `getRoomMessages` has these fields:
-- `kind`: `text`, `photo`, `video`, `emoticon`, `file`, `system`, `date` or `unknown`. KakaoTalk's read marker comes as `system` with the text `여기까지 읽었습니다` (from 0.1.12).
+- `kind`: `text`, `photo`, `video`, `emoticon`, `file`, `system`, `date` or `unknown`. KakaoTalk's read marker comes as `system` with the text `여기까지 읽었습니다` (from 0.1.12). From 0.1.13 every KakaoTalk notice (someone joined or left, a channel's notice above its card) is a `system` line.
 - `mine`, `sender`, `time`, `text`. `sender` comes only from a profile row inside the rows read, so the first messages of a read that starts inside someone's run carry `null`; the panel treats a missing sender like a missing time when it lines reads up, and fills it from the message above.
 - `unreadCount`, `imageId`, `itemId`, `width`, `height`. A `text` whose text ends with `…` or `...` (KakaoTalk shortens long texts that way) carries an `itemId` for `showInKakao`.
 - `urls`: at most 20
+- `replyId` (from 0.1.13): for a reply, the id to pass to `getRoomReply`; otherwise `null`. KakaoTalk draws whom a reply answers and what it quotes inside the bubble only.
+- `buttons` (from 0.1.13): `true` for a channel card's text, whose buttons KakaoTalk does not expose; its `itemId` brings the card's buttons into view with `showInKakao`. A card's image comes as the `photo` before it, when the card is wholly inside the window. Hosts before 0.1.13 send neither key; 0.1.13 sends both on every message.
 - `images`: at most 20 entries of `{imageId, x, y, width, height}`. A photo bundle lists every image with its offset inside the bundle box; `width` and `height` are the box size.
 
 `bottom` reads the last 30 rows of the room. `older` reads the 40 rows above the oldest row already delivered, plus 3 delivered rows so the two reads line up; it asks KakaoTalk for older rows only when fewer than 40 are loaded above. `atStart` is true once nothing older remains.
@@ -126,4 +130,4 @@ An `emoticon` message carries the text sent with the emoticon in `text`, or `nul
 
 **Origin and host name:** the host checks the launching extension's origin against a build-time list and refuses other origins before processing anything. An origin is never taken from a request field. The host name is `com.sidechat.host`.
 
-**Versions:** `hello` carries `hostVersion` and `minExtensionVersion` as `major.minor.patch`, compared part by part as numbers. The extension ends the connection with `HOST_UPDATE_NEEDED` if `hostVersion` is below its own minimum, or `EXTENSION_UPDATE_NEEDED` if its version is below `minExtensionVersion`. A `hello` without these keys counts as `0.0.0`. The extension ignores keys and commands it does not know.
+**Versions:** `hello` carries `hostVersion` and `minExtensionVersion` as `major.minor.patch`, compared part by part as numbers. The extension ends the connection with `HOST_UPDATE_NEEDED` if `hostVersion` is below its own minimum, or `EXTENSION_UPDATE_NEEDED` if its version is below `minExtensionVersion`. A `hello` without these keys counts as `0.0.0`. Hosts from 0.1.13 ask for at least extension 0.1.13, because older extensions refuse messages with `replyId` and `buttons`. The extension ignores keys and commands it does not know.

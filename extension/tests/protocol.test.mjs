@@ -15,6 +15,7 @@ const cases = {
   getRoomImage: [image, { ...image, mime: 'image/png' }],
   showInKakao: [{ shown: true }, { shown: 'yes' }],
   getRoomDate: [{ text: '2026년 10월 30일 목요일' }, { text: '' }],
+  getRoomReply: [{ to: '합성', quote: '인용한 글' }, { to: null, quote: null }],
   getLinkPreview: [{ url: 'https://a.example/x', title: '제목', description: null, siteName: null, image }, { url: 'https://a.example/x', title: 7, description: null, siteName: null, image: null }],
   sendMessage: [{ status: 'draftChanged', draft: '바뀐 글' }, { status: 'sent', draft: '남은 글' }],
   stagePhoto: [{ stageId: 'stage-1' }, { stageId: '' }],
@@ -49,7 +50,7 @@ test('write commands require readOnly false and the three base commands', () => 
 });
 
 test('params are required for room commands and forbidden for list commands', () => {
-  assert.equal(COMMANDS.length, 22);
+  assert.equal(COMMANDS.length, 23);
   assert.doesNotThrow(() => validateParams('getDiagnostics', undefined));
   const report = { hostVersion: '0.1.2', macOS: '26.5.1', kakaoVersion: null, trusted: true, captureAllowed: false, publicWindows: 0, serverWindows: 6 };
   assert.deepEqual(ok('getDiagnostics', report).data, report);
@@ -164,4 +165,22 @@ test('a tab switch names one of the two lists or none, and the reply says which 
   assert.deepEqual(ok('setChatTab', { tab: null }).data, { tab: null });
   bad('setChatTab', { tab: 'friends' });
   bad('setChatTab', { tab: 'chats', rows: 3 });
+});
+
+test('a reply carries the id of its quote; hosts before 0.1.13 send no such key', () => {
+  const read = messages => ({ messages, atStart: false, observedAt: '2026-11-07T01:00:00Z' });
+  assert.equal(ok('getRoomMessages', read([{ ...message, replyId: 'item-3' }])).ok, true);
+  assert.equal(ok('getRoomMessages', read([{ ...message, replyId: null }])).ok, true);
+  assert.equal(ok('getRoomMessages', read([message])).ok, true);
+  bad('getRoomMessages', read([{ ...message, replyId: 'bad id!' }]));
+  assert.ok(COMMANDS.includes('getRoomReply'));
+  assert.doesNotThrow(() => validateParams('getRoomReply', { roomToken: token, itemId: 'item-3' }));
+  assert.throws(() => validateParams('getRoomReply', { roomToken: token }));
+});
+
+test('a channel card says its buttons are only in KakaoTalk', () => {
+  const read = messages => ({ messages, atStart: false, observedAt: '2026-11-07T01:00:00Z' });
+  assert.equal(ok('getRoomMessages', read([{ ...message, replyId: null, buttons: true, itemId: 'item-4' }])).ok, true);
+  assert.equal(ok('getRoomMessages', read([{ ...message, buttons: false }])).ok, true);
+  bad('getRoomMessages', read([{ ...message, buttons: 'yes' }]));
 });

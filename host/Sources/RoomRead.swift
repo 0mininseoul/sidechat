@@ -3,6 +3,7 @@ import ApplicationServices
 
 // Each accessibility call into a KakaoTalk room window costs about 5 ms however many attributes it asks for
 // (measured 2026-10-30), so a message part is read with one multi-attribute call and a room read is bounded.
+// Never ask for titles: a channel card's buttons take seconds to answer (measured 2026-11-07, spec 7.27).
 let partAttributes = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXChildrenAttribute] as CFArray
 let bottomRows = 30
 let olderBatch = 40

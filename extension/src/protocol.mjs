@@ -2,7 +2,7 @@
 export const HOST_NAME = 'com.sidechat.host';
 export const BASE_COMMANDS = ['hello', 'getMockChats', 'getVisibleChats'];
 const LIST_COMMANDS = ['getChatPage'];
-const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
+const ROOM_COMMANDS = ['openRoom', 'getRoomMessages', 'getRoomImage', 'getRoomDate', 'getRoomReply', 'showInKakao', 'getLinkPreview', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom'];
 const WRITE_COMMANDS = new Set(['getChatPage', 'openRoom', 'showInKakao', 'sendMessage', 'stagePhoto', 'sendPhotos', 'closeRoom', 'setChatTab']);
 const UTILITY_COMMANDS = ['openCaptureSettings', 'getWallpaper', 'claimHost', 'openAccessibilitySettings', 'getDiagnostics'];
 // Touches only Sidechat's own usage file (spec 7.10).
@@ -54,7 +54,7 @@ export function responseLimit(command) { return LIMITS[command] ?? 65536; }
 // The host answers one request at a time; a send can hold it for about 6 s while it confirms, so anything
 // queued behind it waits longer than the port default. Link previews run apart but may take up to 5 s.
 const TIMEOUTS = {
-  getLinkPreview: 8000, setChatTab: 15000, getChatLists: 15000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000,
+  getLinkPreview: 8000, setChatTab: 15000, getChatLists: 15000, getVisibleChats: 15000, getChatPage: 15000, openRoom: 15000, getRoomMessages: 15000, getRoomImage: 15000, getRoomDate: 15000, getRoomReply: 15000,
   showInKakao: 15000, closeRoom: 15000, sendMessage: 15000, stagePhoto: 15000, sendPhotos: 20000,
 };
 export function requestTimeout(command, base) { return Math.max(base, TIMEOUTS[command] ?? 0); }
@@ -92,6 +92,7 @@ const PARAMS = {
   getRoomImage: p => objectWithKeys(p, ['roomToken', 'imageId']) && isId(p.roomToken) && isId(p.imageId),
   showInKakao: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
   getRoomDate: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
+  getRoomReply: p => objectWithKeys(p, ['roomToken', 'itemId']) && isId(p.roomToken) && isId(p.itemId),
   getLinkPreview: p => objectWithKeys(p, ['url']) && isHttpUrl(p.url),
   sendMessage: p => objectWithKeys(p, ['roomToken', 'text', 'draftAtOpen', 'requestId']) && isId(p.roomToken)
     && codePoints(p.text, MAX_TEXT, { allowEmpty: false }) && codePoints(p.draftAtOpen, MAX_TEXT) && isId(p.requestId),
@@ -115,8 +116,13 @@ export function validateParams(command, params) {
 const isPlacedImage = i => objectWithKeys(i, ['imageId', 'x', 'y', 'width', 'height']) && isId(i.imageId)
   && isCount(i.x, false) && isCount(i.y, false) && isSize(i.width) && isSize(i.height);
 
+// replyId and buttons came with 0.1.13 hosts; older ones leave them out.
+const MESSAGE_KEYS = ['kind', 'mine', 'sender', 'time', 'text', 'unreadCount', 'imageId', 'itemId', 'width', 'height', 'urls', 'images'];
+const NEWER_MESSAGE_KEYS = ['replyId', 'buttons'];
 function isMessage(m) {
-  return objectWithKeys(m, ['kind', 'mine', 'sender', 'time', 'text', 'unreadCount', 'imageId', 'itemId', 'width', 'height', 'urls', 'images'])
+  const newer = m !== null && typeof m === 'object' ? NEWER_MESSAGE_KEYS.filter(key => Object.hasOwn(m, key)) : [];
+  return objectWithKeys(m, [...MESSAGE_KEYS, ...newer]) && (m.replyId === undefined || m.replyId === null || isId(m.replyId))
+    && (m.buttons === undefined || typeof m.buttons === 'boolean')
     && Array.isArray(m.images) && m.images.length <= 20 && m.images.every(isPlacedImage)
     && MESSAGE_KINDS.has(m.kind) && typeof m.mine === 'boolean' && boundedText(m.sender, 500, true) && boundedText(m.time, 100, true)
     && codePoints(m.text, MAX_TEXT, { nullable: true }) && isCount(m.unreadCount) && (m.imageId === null || isId(m.imageId))
@@ -132,6 +138,8 @@ const DATA = {
   getRoomImage: isImage,
   showInKakao: d => objectWithKeys(d, ['shown']) && d.shown === true,
   getRoomDate: d => objectWithKeys(d, ['text']) && typeof d.text === 'string' && d.text.length > 0 && d.text.length <= 100,
+  // Whom a reply answers and what it quotes, as read from its bubble (spec 7.26); at least one of the two.
+  getRoomReply: d => objectWithKeys(d, ['to', 'quote']) && boundedText(d.to, 200, true) && boundedText(d.quote, 300, true) && (Boolean(d.to) || Boolean(d.quote)),
   getLinkPreview: d => objectWithKeys(d, ['url', 'title', 'description', 'siteName', 'image']) && isHttpUrl(d.url)
     && boundedText(d.title, 500, true) && boundedText(d.description, 2000, true) && boundedText(d.siteName, 200, true)
     && (d.image === null || isImage(d.image)),

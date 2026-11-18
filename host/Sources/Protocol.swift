@@ -11,7 +11,7 @@ let largeFrameSeconds: UInt64 = 10
 
 let baseCommands = ["hello", "getMockChats", "getVisibleChats"]
 let listCommands = ["getChatPage"]
-let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "showInKakao", "getLinkPreview",
+let roomCommands = ["openRoom", "getRoomMessages", "getRoomImage", "getRoomDate", "getRoomReply", "showInKakao", "getLinkPreview",
                     "sendMessage", "stagePhoto", "sendPhotos", "closeRoom"]
 // Commands that take no params and change nothing in KakaoTalk.
 let utilityCommands = ["openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics"]
@@ -22,13 +22,14 @@ let usageCommands = ["setUsage"]
 let tabCommands = ["setChatTab"]
 let listShapeCommands = ["getChatLists"]
 // Commands that need KakaoTalk to itself. Everything else is answered with or without the lock.
-let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "setChatTab", "getChatLists"]
+let kakaoCommands: Set<String> = ["claimHost", "getVisibleChats", "getChatPage", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "getRoomReply", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "setChatTab", "getChatLists"]
 let writeCommands: Set<String> = ["getChatPage", "openRoom", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "closeRoom", "setChatTab"]
 // Commands this build answers; hello advertises exactly these.
-let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage", "setChatTab", "getChatLists"]
+let implementedCommands = baseCommands + ["getChatPage", "getLinkPreview", "openRoom", "getRoomMessages", "closeRoom", "getRoomImage", "getRoomDate", "getRoomReply", "showInKakao", "sendMessage", "stagePhoto", "sendPhotos", "openCaptureSettings", "getWallpaper", "claimHost", "openAccessibilitySettings", "getDiagnostics", "setUsage", "setChatTab", "getChatLists"]
 let requestWindowSeconds: TimeInterval = 60
 // Extensions older than this send requests this host refuses.
-let minimumExtensionVersion = "0.1.2"
+// 0.1.13 messages carry replyId, which older extensions refuse (spec 7.26).
+let minimumExtensionVersion = "0.1.13"
 
 func originAllowed(_ origin: String, allowed: [String]) -> Bool {
     allowed.contains(origin) && origin.range(of: "\\Achrome-extension://[a-p]{32}/\\z", options: .regularExpression) != nil
@@ -145,7 +146,7 @@ func paramsValid(_ command: String, _ params: [String: Any]) -> Bool {
         return keys(["roomToken", "position"]) && isIdentifier(params["roomToken"]) && ["bottom", "older"].contains(params["position"] as? String ?? "")
     case "getRoomImage":
         return keys(["roomToken", "imageId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["imageId"])
-    case "showInKakao", "getRoomDate":
+    case "showInKakao", "getRoomDate", "getRoomReply":
         return keys(["roomToken", "itemId"]) && isIdentifier(params["roomToken"]) && isIdentifier(params["itemId"])
     case "getLinkPreview":
         guard keys(["url"]), isText(params["url"], max: 2048, allowEmpty: false), let url = (params["url"] as? String)?.lowercased() else { return false }

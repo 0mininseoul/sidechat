@@ -12,7 +12,7 @@ const RETRY_MS = 1500;
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
   draft: '', draftNotice: null, outbox: [], attachments: [], attachError: null,
-  images: {}, previews: {}, dates: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
+  images: {}, previews: {}, dates: {}, replies: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
@@ -66,7 +66,7 @@ export class RoomModel {
 
   get state() {
     const s = this.#state;
-    return { ...s, captureHelp: this.#captureHelp, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, outbox: s.outbox.map(item => ({ ...item })) };
+    return { ...s, captureHelp: this.#captureHelp, messages: [...s.messages], attachments: [...s.attachments], images: { ...s.images }, previews: { ...s.previews }, dates: { ...s.dates }, replies: { ...s.replies }, outbox: s.outbox.map(item => ({ ...item })) };
   }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { for (const listener of this.#listeners) listener(this.state); }
@@ -391,6 +391,26 @@ export class RoomModel {
       try { entry = { status: 'ready', text: (await this.#whenFree(generation, () => this.#adapter.getDate(this.#token, itemId))).text }; }
       catch { entry = { status: 'fallback' }; }
       if (generation === this.#generation) this.#set({ dates: { ...this.#state.dates, [itemId]: entry } });
+    });
+  }
+
+  // A reply's bubble shows whom it answers and what, but only as a picture; that part is read once per reply.
+  async ensureReply(replyId, wanted = () => true) {
+    if (!this.#token || this.#state.replies[replyId]) return;
+    const generation = this.#generation;
+    this.#set({ replies: { ...this.#state.replies, [replyId]: { status: 'loading' } } });
+    return this.#inTurn(generation, async () => {
+      if (!wanted()) {
+        const { [replyId]: _, ...replies } = this.#state.replies;
+        this.#set({ replies });
+        return;
+      }
+      let entry;
+      try {
+        const { to, quote } = await this.#whenFree(generation, () => this.#adapter.getReply(this.#token, replyId));
+        entry = { status: 'ready', to, quote };
+      } catch { entry = { status: 'fallback' }; }
+      if (generation === this.#generation) this.#set({ replies: { ...this.#state.replies, [replyId]: entry } });
     });
   }
 

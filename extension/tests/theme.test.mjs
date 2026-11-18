@@ -201,3 +201,40 @@ test("KakaoTalk's read marker is a divider, not a message, and the panel adds no
     assert.ok(!find(container, node => node.className === 'system' || node.className === 'term-dim'), render.name);
   }
 });
+
+test('a reply shows whom it answers and the quoted text above its own, in both themes', async () => {
+  fakeDom();
+  const { renderThread } = await import('../src/view-room.mjs');
+  const asked = [];
+  const calls = { ...handlers(), onReply: id => asked.push(id), whenSeen: (node, keys, load) => load() };
+  const reply = message({ text: '합성 답장 본문', replyId: 'r1' });
+  for (const [render, quoteClass] of [[renderThread, 'reply'], [renderTerminal, 'term-reply']]) {
+    const ready = document.createElement('div');
+    render(ready, room([reply], { replies: { r1: { status: 'ready', to: '합성', quote: '인용한 글' } } }), calls, new Set());
+    const quote = find(ready, node => node.className === quoteClass);
+    assert.ok(quote, render.name);
+    assert.match(words(quote), /합성에게 답장/);
+    assert.match(words(quote), /인용한 글/);
+    assert.ok(words(ready).indexOf('인용한 글') < words(ready).indexOf('합성 답장 본문'), render.name);
+    const waiting = document.createElement('div');
+    render(waiting, room([reply]), calls, new Set());
+    assert.match(words(find(waiting, node => node.className === quoteClass)), /답장/, render.name);
+  }
+  assert.deepEqual([...new Set(asked)], ['r1']);
+});
+
+test("a channel card's buttons open the card in KakaoTalk, in both themes", async () => {
+  fakeDom();
+  const { renderThread } = await import('../src/view-room.mjs');
+  for (const render of [renderThread, renderTerminal]) {
+    const calls = handlers();
+    const container = document.createElement('div');
+    render(container, room([message({ text: '주문이 접수됐어요.', buttons: true, itemId: 'item-4' }), message({ text: '보통 글' })]), calls, new Set());
+    const opens = [];
+    const walk = node => { if (/카카오톡에서 열기/.test(node.textContent ?? '') && node.click) opens.push(node); (node.children ?? []).forEach(walk); };
+    walk(container);
+    assert.equal(opens.length, 1, render.name);
+    opens[0].click();
+    assert.deepEqual(calls.calls, [['show', 'item-4']], render.name);
+  }
+});

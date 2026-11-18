@@ -223,6 +223,7 @@ function renderRoom(state) {
     onImage: (id, retry) => void room.ensureImage(id, retry, wanted(`image:${id}`)),
     onPreview: url => void room.ensurePreview(url),
     onDate: itemId => void room.ensureDate(itemId, wanted(`date:${itemId}`)),
+    onReply: replyId => void room.ensureReply(replyId, wanted(`reply:${replyId}`)),
     whenSeen: (node, keys, load) => { loaders.set(node, { keys, load }); seen.observe(node); },
     onShow: itemId => void room.showInKakao(itemId),
     onCaptureSettings: () => void room.openCaptureSettings(),

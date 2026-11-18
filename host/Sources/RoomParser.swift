@@ -9,6 +9,8 @@ struct RoomNode {
     let hasDescription: Bool
     let pressable: Bool
     let links: [String]
+    // Inside a scroll area of the row, such as a channel's carousel (spec 7.27).
+    var nested = false
 }
 
 struct RoomRow { let cells: [RoomNode] }
@@ -26,6 +28,40 @@ struct RoomMessage: Equatable {
     let height: Int?
     let urls: [String]
     let rowIndex: Int
+    // The bubble of a reply, whose top part shows whom it answers and what (spec 7.26).
+    var replyNode: Int? = nil
+    // A channel card whose buttons only KakaoTalk can show; the text's item is those buttons.
+    var buttons = false
+}
+
+// A channel card's buttons: pressable, no description, not a reaction. Their labels are not exposed, and asking for
+// their title takes seconds, so cards are told by shape (measured 2026-11-07).
+private func isCardButton(_ node: RoomNode) -> Bool { node.role == "AXButton" && node.pressable && !node.hasDescription && !isReactionButton(node) }
+
+// A reply's bubble holds "…에게 답장" and the quoted text above the reply's own text, drawn only (measured 2026-11-07:
+// a plain text starts 8pt below its bubble's top, a reply's 57pt). The part above the text, or nil for a plain text.
+func replyQuoteRect(bubble: CGRect, text: CGRect) -> CGRect? {
+    let top = text.minY - bubble.minY
+    guard top >= 30 else { return nil }
+    return CGRect(x: bubble.minX, y: bubble.minY, width: bubble.width, height: top - 2)
+}
+
+struct ReplyLabel: Equatable {
+    let to: String?
+    let quote: String?
+}
+
+// Lines read from a reply's quote: "이름에게 답장" names whom it answers, the rest is the quoted text.
+func replyLabel(lines: [String]) -> ReplyLabel? {
+    var lines = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    guard !lines.isEmpty else { return nil }
+    var to: String?
+    if let index = lines.firstIndex(where: { $0.range(of: "\\S\\s*에게 답장\\z", options: .regularExpression) != nil }) {
+        let line = lines.remove(at: index)
+        to = String(line[..<line.range(of: "에게 답장", options: .backwards)!.lowerBound]).trimmingCharacters(in: .whitespaces)
+    }
+    let quote = lines.joined(separator: " ")
+    return ReplyLabel(to: to, quote: quote.isEmpty ? nil : String(quote.prefix(300)))
 }
 
 // "오후 2:05", or "14:05" on a Mac set to 24-hour time (2026-11-06 user request).
@@ -81,22 +117,86 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                                         imageFrames: [cells[0].frame], width: nil, height: nil, urls: [], rowIndex: rowIndex))
             continue
         }
-        if cells.filter({ $0.role == "AXButton" && $0.pressable && !isReactionButton($0) }).count >= 2 { continue }
+        // KakaoTalk's notices (someone joined or left, the read marker) are one text area with no bubble, name or time.
+        if cells.count == 1, cells[0].role == "AXTextArea", let notice = cells[0].value?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty {
+            let marker = notice.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == readMarkerText
+            messages.append(RoomMessage(kind: "system", mine: false, sender: nil, time: nil, text: marker ? readMarkerText : String(notice.prefix(10_000)), unreadCount: nil,
+                                        imageNodes: [], imageFrames: [], width: nil, height: nil, urls: [], rowIndex: rowIndex))
+            continue
+        }
+        // A channel's notice above its card: a text over a wide button, nothing else (spec 7.27).
+        if cells.count == 2, let area = cells.first(where: { $0.role == "AXTextArea" }), let cover = cells.first(where: { $0.role == "AXButton" }),
+           cover.pressable, !cover.hasDescription, cover.frame.contains(CGPoint(x: area.frame.midX, y: area.frame.midY)),
+           let notice = area.value?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty {
+            messages.append(RoomMessage(kind: "system", mine: false, sender: nil, time: nil, text: String(notice.prefix(10_000)), unreadCount: nil,
+                                        imageNodes: [], imageFrames: [], width: nil, height: nil, urls: [], rowIndex: rowIndex))
+            continue
+        }
 
         let isSquare = { (f: CGRect) in abs(f.width - f.height) <= 2 }
-        let profile = cells.contains { $0.role == "AXButton" && $0.hasDescription && (34...40).contains($0.frame.width) && isSquare($0.frame) }
-        let share = cells.contains { $0.role == "AXButton" && $0.hasDescription && (28...33).contains($0.frame.width) && isSquare($0.frame) }
-        let statics = cells.filter { $0.role == "AXStaticText" }
+        let top = cells.filter { !$0.nested }
+        let profile = top.contains { $0.role == "AXButton" && $0.hasDescription && (34...40).contains($0.frame.width) && isSquare($0.frame) }
+        let share = top.contains { $0.role == "AXButton" && $0.hasDescription && (28...33).contains($0.frame.width) && isSquare($0.frame) }
+        let statics = top.filter { $0.role == "AXStaticText" }
         let joined = statics.lazy.compactMap { countAndTime($0.value) }.first
         let time = joined?.time ?? statics.first { matches($0.value, timePattern) }?.value
         let count = joined?.count ?? statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         let names = statics.filter { !looksLikeTime($0.value) && !matches($0.value, countPattern) && !($0.value ?? "").isEmpty }
-        let textAreas = cells.filter { $0.role == "AXTextArea" }
+
+        // Channel messages (spec 7.27): a carousel of cards, or one card. Each card is its image, when it can be
+        // captured, and its text, which points at the card's buttons.
+        // A card's bubble is two pressable buttons of the same frame; a link card's two buttons differ in height.
+        let cardButtons = cells.indices.filter { isCardButton(cells[$0]) }
+        let paired = cardButtons.filter { index in
+            cells[index].frame.height >= 100 && cardButtons.contains { $0 != index && cells[$0].nested == cells[index].nested
+                && abs(cells[$0].frame.minX - cells[index].frame.minX) <= 1 && abs(cells[$0].frame.minY - cells[index].frame.minY) <= 1
+                && abs(cells[$0].frame.width - cells[index].frame.width) <= 1 && abs(cells[$0].frame.height - cells[index].frame.height) <= 1 }
+        }
+        if !paired.isEmpty {
+            let sender = profile ? names.first?.value : lastSender
+            lastSender = sender
+            var bubbles: [Int] = []
+            for index in paired where !bubbles.contains(where: { cells[$0].frame.contains(CGPoint(x: cells[index].frame.midX, y: cells[index].frame.midY)) }) {
+                bubbles.append(index)
+            }
+            for bubble in bubbles.sorted(by: { cells[$0].frame.minX < cells[$1].frame.minX }) {
+                let box = cells[bubble].frame
+                let members = cells.indices.filter { $0 != bubble && cells[$0].nested == cells[bubble].nested && box.contains(CGPoint(x: cells[$0].frame.midX, y: cells[$0].frame.midY)) }
+                let image = members.filter { cells[$0].role == "AXImage" && !cells[$0].hasDescription && min(cells[$0].frame.width, cells[$0].frame.height) >= 60 }
+                    .max { cells[$0].frame.width * cells[$0].frame.height < cells[$1].frame.width * cells[$1].frame.height }
+                let areas = members.filter { cells[$0].role == "AXTextArea" }
+                let bodyEnd = areas.map { cells[$0].frame.maxY }.max() ?? box.minY
+                // A lone card's statics below its text are the channel's footer; a carousel card's last line is its own.
+                let texts = members.filter { [ "AXStaticText", "AXTextArea" ].contains(cells[$0].role) && (cells[bubble].nested || cells[$0].frame.minY < bodyEnd) }
+                    .sorted { cells[$0].frame.minY < cells[$1].frame.minY }
+                let text = texts.compactMap { cells[$0].value?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+                let action = members.filter { isCardButton(cells[$0]) && !paired.contains($0) && cells[$0].frame.height < 130 && cells[$0].frame.minY >= bodyEnd - 2 }
+                    .max { cells[$0].frame.minY < cells[$1].frame.minY }
+                let message = { (kind: String, text: String?, nodes: [Int]) -> RoomMessage in
+                    let frames = nodes.map { cells[$0].frame }
+                    return RoomMessage(kind: kind, mine: false, sender: sender, time: time, text: text, unreadCount: count, imageNodes: nodes, imageFrames: frames,
+                                       width: frames.first.map { Int($0.width.rounded()) }, height: frames.first.map { Int($0.height.rounded()) },
+                                       urls: text.map { urls(in: $0, links: members.flatMap { cells[$0].links }) } ?? [], rowIndex: rowIndex)
+                }
+                if let image, cells[image].frame.minX >= window.minX - 1, cells[image].frame.maxX <= window.maxX + 1 { messages.append(message("photo", nil, [image])) }
+                if !text.isEmpty {
+                    var card = message("text", String(text.prefix(10_000)), action.map { [$0] } ?? [])
+                    card.buttons = action != nil
+                    messages.append(card)
+                }
+            }
+            continue
+        }
+        if cells.filter({ $0.role == "AXButton" && $0.pressable && !isReactionButton($0) }).count >= 2 { continue }
+
+        let textAreas = top.filter { $0.role == "AXTextArea" }
         let text = textAreas.compactMap(\.value).filter { !$0.isEmpty }.joined(separator: "\n")
         let links = textAreas.flatMap(\.links)
         // An image that holds a text area is the bubble behind that text, not content.
+        // A small image with a description is a channel's badge, not content (spec 7.27).
         let contentImages = cells.indices.filter { index in
-            cells[index].role == "AXImage" && !textAreas.contains { cells[index].frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            cells[index].role == "AXImage" && !cells[index].nested && !textAreas.contains { cells[index].frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                && !(cells[index].hasDescription && max(cells[index].frame.width, cells[index].frame.height) < 60)
         }
         // The whole bundle decides: its first image can sit left of the middle on either side.
         let imageFrames = contentImages.map { cells[$0].frame }
@@ -119,7 +219,10 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                                imageFrames: frames, width: frames.isEmpty ? nil : Int(box.width.rounded()), height: frames.isEmpty ? nil : Int(box.height.rounded()),
                                urls: text.map { urls(in: $0, links: links) } ?? [], rowIndex: rowIndex)
         }
-        let body: String? = text.isEmpty ? nil : text
+        // An item alert's title sits above its fields as a wide label; labels below them are its footer (spec 7.27).
+        let firstArea = textAreas.map(\.frame.minY).min() ?? -.greatestFiniteMagnitude
+        let titles = names.dropFirst(profile ? 1 : 0).filter { $0.frame.width >= 150 && $0.frame.maxY <= firstArea + 2 }.compactMap(\.value)
+        let body: String? = text.isEmpty ? nil : (titles + [text]).joined(separator: "\n")
         // KakaoTalk shows only the start of a long text and ends it with an ellipsis; such a text points at its text
         // area, so the panel can show the whole of it in KakaoTalk.
         let cut = body.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.map { $0.hasSuffix("…") || $0.hasSuffix("...") } ?? false
@@ -133,7 +236,12 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                 if let body { messages.append(base("text", body, [])) }
             }
         } else if let body {
-            messages.append(base("text", body, textItem))
+            var message = base("text", body, textItem)
+            if let area = textAreas.first, let bubble = cells.indices.first(where: { cells[$0].role == "AXImage" && cells[$0].frame.contains(CGPoint(x: area.frame.midX, y: area.frame.midY)) }),
+               replyQuoteRect(bubble: cells[bubble].frame, text: area.frame) != nil {
+                message.replyNode = bubble
+            }
+            messages.append(message)
         } else {
             messages.append(base("unknown", nil, []))
         }
@@ -157,6 +265,21 @@ func windowIsRoom(title: String?, room: String) -> Bool {
     let name = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping }
     guard let title, !name(room).isEmpty else { return false }
     return name(title) == name(room)
+}
+
+// After Return, windows on other desktops can show up beside the new room window (2026-11-18), so of several new
+// windows the one with the room's name is the room. New windows still without a name are waited for.
+enum OpenedWindow<Window: Equatable>: Equatable {
+    case found(Window)
+    case wait
+    case ambiguous
+}
+
+func openedWindow<Window: Equatable>(added: [Window], named: (Window) -> Bool) -> OpenedWindow<Window> {
+    if added.count == 1 { return .found(added[0]) }
+    let rooms = added.filter(named)
+    if rooms.count == 1 { return .found(rooms[0]) }
+    return rooms.count > 1 ? .ambiguous : .wait
 }
 
 // An open window says only what its room is called, and many rooms share a name, so it is used only when the whole
@@ -214,7 +337,7 @@ private func capped(_ text: String?, _ limit: Int) -> Any {
 
 // Wire form of one message, trimmed to the protocol limits so an unusual message can never make the
 // extension reject the whole reply.
-func messageJSON(_ m: RoomMessage, imageIds: [String], itemId: String?) -> [String: Any] {
+func messageJSON(_ m: RoomMessage, imageIds: [String], itemId: String?, replyId: String? = nil) -> [String: Any] {
     let size = { (value: Int?) -> Any in value.flatMap { $0 > 0 ? $0 : nil } ?? NSNull() }
     // Bundle images keep their place inside the bundle's box so the view can lay them out like KakaoTalk.
     let box = m.imageFrames.dropFirst().reduce(m.imageFrames.first ?? .null) { $0.union($1) }
@@ -228,5 +351,5 @@ func messageJSON(_ m: RoomMessage, imageIds: [String], itemId: String?) -> [Stri
             "text": capped(m.text, 10_000), "unreadCount": m.unreadCount as Any? ?? NSNull(),
             "imageId": imageId as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(),
             "width": size(m.width), "height": size(m.height), "images": images,
-            "urls": Array(m.urls.filter { $0.count <= 2048 }.prefix(20))]
+            "urls": Array(m.urls.filter { $0.count <= 2048 }.prefix(20)), "replyId": replyId as Any? ?? NSNull(), "buttons": m.buttons]
 }

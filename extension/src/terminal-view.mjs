@@ -1,6 +1,6 @@
 import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
-import { SENDING_TEXT, isReadMarker, linkedText, looksCut, photo, whenSeen, outboxText } from './view-room.mjs';
+import { SENDING_TEXT, isReadMarker, linkedText, looksCut, photo, replyLabel, whenSeen, outboxText } from './view-room.mjs';
 
 // The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
 // is pressed. Date dividers are still read once in view, since they show only a date.
@@ -61,6 +61,12 @@ function picture(line, room, handlers, opened, name, caption) {
 
 function lineFor(line, room, handlers, opened) {
   const out = [];
+  if (line.message.replyId) {
+    const { to, quote } = replyLabel(line.message, room);
+    const row = element('div', 'term-reply', `  ↳ ${to}${quote ? `: ${quote}` : ''}`);
+    if (!room.replies?.[line.message.replyId] && handlers.onReply) whenSeen(handlers, row, [`reply:${line.message.replyId}`], () => handlers.onReply(line.message.replyId));
+    out.push(row);
+  }
   for (const part of messageParts(line.message)) {
     if (part.type === 'photo') out.push(...picture(line, room, handlers, opened, '사진', '사진'));
     else if (part.type === 'video') out.push(...picture(line, room, handlers, opened, '동영상', '동영상 · 재생은 카카오톡에서'));
@@ -69,7 +75,12 @@ function lineFor(line, room, handlers, opened) {
       row.append(document.createTextNode(prefix(line)));
       if (part.type === 'text') {
         row.append(linkedText('term-text', part.text, handlers.onOpenLink));
-        if (looksCut(line.message)) {
+        if (line.message.buttons && line.message.itemId) {
+          const open = element('button', 'term-tag', ' [카카오톡에서 열기]');
+          open.type = 'button';
+          open.addEventListener('click', () => handlers.onShow(line.message.itemId));
+          row.append(open);
+        } else if (looksCut(line.message)) {
           const show = element('button', 'term-tag', ' [전체 보기]');
           show.type = 'button';
           show.addEventListener('click', () => handlers.onShow(line.message.itemId));

@@ -43,6 +43,7 @@ export function createMockAdapter({ delay = ms => new Promise(resolve => setTime
     async getImage(token, imageId) { await delay(300); return { mime: 'image/svg+xml', base64: photoSvg(imageId.length * 37 % 360), width: 480, height: 360 }; },
     async showInKakao() { return { shown: true }; },
     async getDate() { await delay(300); return { text: '2026년 10월 30일 목요일' }; },
+    async getReply() { await delay(300); return { to: '샘플 동료', quote: '내일 이어서 정리해요.' }; },
     async getLinkPreview(url) { await delay(300); return { url, title: '합성 기사 제목', description: '미리보기 화면을 확인하기 위한 가상 설명이에요.', siteName: 'example.com', image: null }; },
     async sendText(token, text) { await delay(400); rooms.get(token).messages.push({ ...base, kind: 'text', mine: true, time: '지금', text, unreadCount: 1 }); return { status: 'sent', draft: null }; },
     async stagePhoto(token, file) { return { stageId: `stage-${file.name?.length ?? 0}-${Math.random().toString(36).slice(2, 8)}` }; },
