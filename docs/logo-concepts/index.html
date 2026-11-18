@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sidechat 로고 시안</title>
+<style>
+  :root { --bg: #f6f4ef; --card: #ffffff; --text: #231a14; --muted: #6f6258; --line: #e7e1d7; --dark: #1d1813; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #141110; --card: #1e1a17; --text: #f3ede6; --muted: #a59a90; --line: #332c26; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .concept { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
+  .concept h2 { font-size: 18px; margin: 0 0 4px; }
+  .concept p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+  .hero { display: flex; justify-content: center; padding: 18px 0 22px; }
+  .hero .logo { width: 128px; height: 128px; filter: drop-shadow(0 6px 14px rgba(0,0,0,.12)); }
+  .sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .strip { display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 12px 10px; border-radius: 12px; min-width: 0; }
+  .strip.light { background: #f1f1f1; } .strip.dark { background: #202124; }
+  .strip .logo:nth-child(1) { width: 48px; height: 48px; } .strip .logo:nth-child(2) { width: 32px; height: 32px; } .strip .logo:nth-child(3) { width: 16px; height: 16px; }
+  .panel { margin-top: 14px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .panel .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #2a2622; color: #f3ede6; font-weight: 600; font-size: 14px; }
+  .panel .bar .logo { width: 20px; height: 20px; flex: none; }
+  .panel .body { height: 54px; background: linear-gradient(135deg, #1f2b3a, #24332a); }
+  .note { margin-top: 28px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 14px; }
+  .note b { color: var(--text); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo-a" viewBox="0 0 128 128">
+  <defs><clipPath id="tile-a"><rect width="128" height="128" rx="30"/></clipPath></defs>
+  <rect width="128" height="128" rx="30" fill="#FFDA2E"/>
+  <!-- the side panel: a band along the right edge -->
+  <rect x="94" y="0" width="34" height="128" fill="#3B2A20" clip-path="url(#tile-a)"/>
+  <!-- the chat inside it -->
+  <path d="M30 34h36a16 16 0 0 1 16 16v20a16 16 0 0 1-16 16H48L34 98V86h-4a16 16 0 0 1-16-16V50a16 16 0 0 1 16-16z" fill="#3B2A20"/>
+  <circle cx="34" cy="60" r="5" fill="#FFDA2E"/>
+  <circle cx="48" cy="60" r="5" fill="#FFDA2E"/>
+  <circle cx="62" cy="60" r="5" fill="#FFDA2E"/>
+</symbol><symbol id="logo-b" viewBox="0 0 128 128">
+  <defs><clipPath id="tile-b"><rect width="128" height="128" rx="30"/></clipPath></defs>
+  <rect width="128" height="128" rx="30" fill="#3B2A20"/>
+  <g clip-path="url(#tile-b)">
+    <!-- a bubble sliding in from the right edge, like a side panel -->
+    <path d="M48 30h96v68H74L56 112V98h-8a18 18 0 0 1-18-18V48a18 18 0 0 1 18-18z" fill="#FFDA2E"/>
+  </g>
+  <circle cx="58" cy="64" r="7" fill="#3B2A20"/>
+  <circle cx="80" cy="64" r="7" fill="#3B2A20"/>
+  <circle cx="102" cy="64" r="7" fill="#3B2A20"/>
+</symbol><symbol id="logo-c" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="30" fill="#FFDA2E"/>
+  <!-- the main chat -->
+  <path d="M30 24h42a16 16 0 0 1 16 16v20a16 16 0 0 1-16 16H44L30 88V76a16 16 0 0 1-16-16V40a16 16 0 0 1 16-16z" fill="#3B2A20"/>
+  <!-- the side chat, beside it -->
+  <path d="M66 58h32a16 16 0 0 1 16 16v14a16 16 0 0 1-16 16v12l-14-12H66a16 16 0 0 1-16-16V74a16 16 0 0 1 16-16z" fill="#FFF6C9" stroke="#3B2A20" stroke-width="7" stroke-linejoin="round"/>
+</symbol></svg>
+<main>
+  <h1>Sidechat 로고 시안 3개</h1>
+  <p class="lead"><b>선택(2026-11-18):</b> A안을 패널 배경 같은 파란 톤으로 바꿔 쓴다. 원본은 <code>extension/icons/sidechat.svg</code>(16·32px는 <code>sidechat-small.svg</code>), 아이콘은 <code>swift scripts/render_icons.swift</code>로 만든다.</p>
+  <p class="lead">카카오톡처럼 노란색과 짙은 갈색, 말풍선을 쓰되, 카카오톡 로고(노란 사각형 안의 갈색 타원 말풍선과 TALK 글자)와는 모양을 다르게 했어요. 각 시안은 128·48·32·16px와 밝은/어두운 배경, 패널 머리에서 보이는 모습이에요.</p>
+  <div class="grid">
+    <section class="concept">
+      <h2>A. 옆 칸 말풍선</h2>
+      <p>타일 오른쪽 가장자리를 짙은 띠로 덮어 "옆에 붙는 패널"을, 왼쪽 말풍선으로 채팅을 보여 줘요. 16px에서도 띠와 말풍선이 또렷해요.</p>
+      <div class="hero"><svg class="logo" role="img" aria-label="시안 A"><use href="#logo-a"/></svg></div>
+      <div class="sizes">
+        <div class="strip light"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg></div>
+        <div class="strip dark"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg></div>
+      </div>
+      <div class="panel"><div class="bar"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-a"/></svg>Sidechat</div><div class="body"></div></div>
+    </section>
+    <section class="concept">
+      <h2>B. 옆에서 들어오는 말풍선</h2>
+      <p>짙은 바탕에 노란 말풍선이 오른쪽 가장자리에서 밀려 들어와요. 사이드 패널이 열리는 느낌이고, 카카오톡과 색 배치가 반대라 덜 헷갈려요.</p>
+      <div class="hero"><svg class="logo" role="img" aria-label="시안 B"><use href="#logo-b"/></svg></div>
+      <div class="sizes">
+        <div class="strip light"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg></div>
+        <div class="strip dark"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg></div>
+      </div>
+      <div class="panel"><div class="bar"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-b"/></svg>Sidechat</div><div class="body"></div></div>
+    </section>
+    <section class="concept">
+      <h2>C. 겹친 두 말풍선</h2>
+      <p>큰 말풍선(카카오톡 대화) 옆에 작은 말풍선(Sidechat)이 겹쳐요. "대화 옆의 또 하나의 대화"라는 뜻이 가장 직접적이에요.</p>
+      <div class="hero"><svg class="logo" role="img" aria-label="시안 C"><use href="#logo-c"/></svg></div>
+      <div class="sizes">
+        <div class="strip light"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg></div>
+        <div class="strip dark"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg></div>
+      </div>
+      <div class="panel"><div class="bar"><svg class="logo" role="img" aria-label="Sidechat 로고"><use href="#logo-c"/></svg>Sidechat</div><div class="body"></div></div>
+    </section>
+  </div>
+  <p class="note"><b>상표 주의:</b> 카카오톡 로고와 너무 비슷하면 Chrome 웹 스토어의 사칭 정책이나 카카오 상표 문제로 걸릴 수 있어요. 그래서 노란색은 카카오의 노란색과 조금 다르게(#FFDA2E) 했고, TALK 글자와 타원 말풍선은 쓰지 않았어요. 하나를 고르시면 확장 아이콘(16·32·48·128px)과 설치 앱 아이콘으로 만들게요.</p>
+</main>
+</body>
+</html>

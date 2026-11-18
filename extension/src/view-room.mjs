@@ -211,7 +211,7 @@ function textPart(part, message, room, handlers, tail) {
 // Whom a reply answers and what, as KakaoTalk shows it above the reply (spec 7.26). Read once the reply is in view.
 export function replyLabel(message, room) {
   const entry = room.replies?.[message.replyId];
-  if (entry?.status !== 'ready') return { to: '답장', quote: entry?.status === 'fallback' ? '카카오톡에서 볼 수 있어요' : '' };
+  if (entry?.status !== 'ready') return { to: '답장', quote: entry?.status === 'fallback' && entry.tries >= 2 ? '카카오톡에서 볼 수 있어요' : '' };
   return { to: entry.to ? `${entry.to}에게 답장` : '답장', quote: entry.quote ?? '' };
 }
 
@@ -219,7 +219,14 @@ function replyBlock(message, room, handlers) {
   const { to, quote } = replyLabel(message, room);
   const block = element('div', 'reply');
   block.append(element('div', 'reply-to', to));
-  if (quote) block.append(element('div', 'reply-quote', quote));
+  const entry = room.replies?.[message.replyId];
+  if (entry?.status === 'fallback' && entry.tries >= 2) {
+    // What it answers could not be read; KakaoTalk shows it at the reply.
+    const open = element('button', 'reply-open', '카카오톡에서 보기');
+    open.type = 'button';
+    open.addEventListener('click', () => handlers.onShow(message.replyId));
+    block.append(open);
+  } else if (quote) block.append(element('div', 'reply-quote', quote));
   if (!room.replies?.[message.replyId] && handlers.onReply) whenSeen(handlers, block, [`reply:${message.replyId}`], () => handlers.onReply(message.replyId));
   return block;
 }
@@ -254,7 +261,8 @@ function content(message, room, handlers, tail = null) {
   return holder;
 }
 
-export const SENDING_TEXT = { sending: '보내는 중', unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
+// Only a send that went wrong is marked; one on its way looks sent (2026-11-18 user request).
+export const SENDING_TEXT = { unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
 
 // KakaoTalk marks where the reader stopped; the host sends it as a system line with this text (spec 7.24).
 export const isReadMarker = message => message.kind === 'system' && message.text === '여기까지 읽었습니다';
@@ -305,12 +313,13 @@ export function renderThread(container, room, handlers) {
     if (!body.placedTail) item.append(meta(message, true));
     group.node.append(item);
   });
-  // Messages on their way sit at the bottom from the moment they are sent, in order, until the room shows them.
+  // Messages on their way sit at the bottom from the moment they are sent, in order, until the room shows them,
+  // looking like any message sent; only one that went wrong is marked.
   for (const item of room.outbox) {
     const row = element('div', 'mine');
     const label = SENDING_TEXT[item.status];
-    row.append(element('span', `state${item.status === 'failed' || item.status === 'unconfirmed' ? ' warn' : ''}`, label ?? ''));
-    row.append(element('div', `bubble${item.status === 'sending' ? ' pending' : ''}`, outboxText(item)));
+    row.append(label ? element('span', 'state warn', label) : meta({ time: item.time, unreadCount: 0 }, true));
+    row.append(element('div', 'bubble', outboxText(item)));
     out.push(row);
   }
   container.replaceChildren(...out);

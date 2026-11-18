@@ -155,8 +155,13 @@ final class RoomSession {
             guard let inside = part(element, elementFrame) else { throw HostError.captureFailed }
             shot = inside
         }
-        let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame, number: windowNumber(window))
-        return try crop(capture: capture, scale: scale, window: windowFrame, element: shot, inset: inset)
+        let take = { () throws -> CGImage in
+            let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame, number: windowNumber(window))
+            return try crop(capture: capture, scale: scale, window: windowFrame, element: shot, inset: inset)
+        }
+        guard scrolled else { return try take() }
+        return try settledCapture(attempts: 4, take: take, same: { similarShots(shotSample($0), shotSample($1)) },
+                                  wait: { Thread.sleep(forTimeInterval: 0.2) })
     }
 
     func image(token: String, imageId: String) throws -> [String: Any] {

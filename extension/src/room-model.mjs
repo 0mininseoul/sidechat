@@ -21,6 +21,15 @@ const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
 // How a message reads when a sent one is matched against the room, as the host compares them.
 const sameText = text => (text ?? '').replace(/\r\n?/g, '\n').normalize('NFC').replace(/\s+$/, '');
 
+// The time a message sent now shows, in the clock the room's messages use (오전/오후 or 24-hour).
+export function clockAt(messages, ms) {
+  const date = new Date(ms);
+  const hour = date.getHours();
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  const twelve = messages.findLast(m => m.time)?.time?.trim().startsWith('오') ?? true;
+  return twelve ? `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${minute}` : `${hour}:${minute}`;
+}
+
 export function timesUnreadable(messages) {
   const timed = messages.filter(message => TIMED_KINDS.has(message.kind));
   return timed.length > 0 && !timed.some(message => message.time);
@@ -227,8 +236,9 @@ export class RoomModel {
     const hasText = text.trim().length > 0;
     const photos = [...this.#state.attachments];
     if (!hasText && !photos.length) return Promise.resolve();
+    // It shows as sent at once, with the time it was sent; KakaoTalk catches up in the background (2026-11-18 request).
     const item = { id: `out-${++this.#nextOut}`, seq: this.#nextOut, text: hasText ? text : '', photoCount: photos.length, status: 'sending', error: null,
-      shown: this.#shownCount(this.#state.messages, hasText ? text : '') };
+      time: clockAt(this.#state.messages, this.#now()), shown: this.#shownCount(this.#state.messages, hasText ? text : '') };
     this.#set({ draft: '', attachments: [], draftNotice: null, attachError: null, outbox: [...this.#state.outbox.filter(entry => entry.status !== 'failed'), item] });
     this.#pendingSends++;
     const run = () => this.#deliver(item, photos, room).finally(() => { this.#pendingSends--; });
@@ -394,11 +404,14 @@ export class RoomModel {
     });
   }
 
-  // A reply's bubble shows whom it answers and what, but only as a picture; that part is read once per reply.
-  async ensureReply(replyId, wanted = () => true) {
-    if (!this.#token || this.#state.replies[replyId]) return;
+  // A reply's bubble shows whom it answers and what, but only as a picture; that part is read once per reply, with
+  // one more try a moment later if KakaoTalk was not ready.
+  async ensureReply(replyId, wanted = () => true, retry = false) {
+    const existing = this.#state.replies[replyId];
+    if (!this.#token || (existing && !(retry && existing.status === 'fallback'))) return;
     const generation = this.#generation;
-    this.#set({ replies: { ...this.#state.replies, [replyId]: { status: 'loading' } } });
+    const tries = (existing?.tries ?? 0) + 1;
+    this.#set({ replies: { ...this.#state.replies, [replyId]: { status: 'loading', tries } } });
     return this.#inTurn(generation, async () => {
       if (!wanted()) {
         const { [replyId]: _, ...replies } = this.#state.replies;
@@ -409,8 +422,12 @@ export class RoomModel {
       try {
         const { to, quote } = await this.#whenFree(generation, () => this.#adapter.getReply(this.#token, replyId));
         entry = { status: 'ready', to, quote };
-      } catch { entry = { status: 'fallback' }; }
-      if (generation === this.#generation) this.#set({ replies: { ...this.#state.replies, [replyId]: entry } });
+      } catch { entry = { status: 'fallback', tries }; }
+      if (generation !== this.#generation) return;
+      this.#set({ replies: { ...this.#state.replies, [replyId]: entry } });
+      if (entry.status === 'fallback' && tries < 2) {
+        this.#setTimer(() => { if (generation === this.#generation && wanted()) void this.ensureReply(replyId, wanted, true); }, RETRY_MS);
+      }
     });
   }
 

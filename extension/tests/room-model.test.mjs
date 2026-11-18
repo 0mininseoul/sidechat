@@ -630,14 +630,34 @@ test('pressing try again captures the photo even if the view has not reported it
   assert.equal(room.state.images.a.status, 'ready');
 });
 
-test('a reply reads whom it answers once, and says so plainly when it cannot', async () => {
-  const { adapter, room } = setup();
+test('a reply reads whom it answers once, tries once more, and says so plainly when it cannot', async () => {
+  const { adapter, room, timers } = setup();
   await room.open(chatA);
-  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '인용한 글' }), () => Promise.reject(new BridgeError('CAPTURE_FAILED'))];
+  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '인용한 글' }), () => Promise.reject(new BridgeError('CAPTURE_FAILED')),
+    () => Promise.reject(new BridgeError('CAPTURE_FAILED'))];
   await room.ensureReply('r1');
   await room.ensureReply('r1');
   await room.ensureReply('r2');
   assert.deepEqual(room.state.replies.r1, { status: 'ready', to: '합성', quote: '인용한 글' });
-  assert.deepEqual(room.state.replies.r2, { status: 'fallback' });
-  assert.equal(names(adapter).filter(name => name === 'getReply').length, 2);
+  assert.equal(room.state.replies.r2.status, 'fallback');
+  timers.fire();
+  await settle();
+  assert.equal(room.state.replies.r2.status, 'fallback');
+  timers.fire();
+  await settle();
+  assert.equal(names(adapter).filter(name => name === 'getReply').length, 3, 'one more try, then no more');
+});
+
+test('a message sent shows at once with the time it was sent, in the room\'s clock', async () => {
+  const { adapter } = setup();
+  const at = (hour, minute) => new Date(2026, 10, 18, hour, minute).getTime();
+  for (const [shown, now, expected] of [['오후 3:00', at(19, 1), '오후 7:01'], ['오전 9:00', at(0, 5), '오전 12:05'], ['14:05', at(9, 7), '9:07'], ['14:05', at(19, 1), '19:01']]) {
+    const room = new RoomModel({ adapter, listModel: { setListInterval() {}, holdSync() {} }, setTimer: () => 0, clearTimer() {}, now: () => now });
+    adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a', { time: shown })], atStart: false })];
+    await room.open(chatA);
+    room.setDraft('안녕');
+    adapter.next.sendText = [() => new Promise(() => {})];
+    void room.send();
+    assert.equal(room.state.outbox[0].time, expected, shown);
+  }
 });

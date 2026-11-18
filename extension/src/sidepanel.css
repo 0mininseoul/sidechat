@@ -141,7 +141,6 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .count { font-size: 11px; font-weight: 700; color: var(--unread); font-variant-numeric: tabular-nums; }
 .text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; min-width: 0; }
 .bubble { background: var(--bubble); border-radius: 18px; padding: 8px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; box-shadow: 0 0 0 1px var(--composer-edge); min-width: 0; }
-.bubble.pending { opacity: .7; }
 .text a, .bubble a { color: var(--accent); text-decoration: none; }
 .text a:hover, .bubble a:hover { text-decoration: underline; }
 /* An address has no spaces, so it may break anywhere; otherwise it would push a bubble over its time. */
@@ -172,6 +171,8 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 /* A reply's quote: whom it answers and the start of what it quotes (spec 7.26). */
 .reply { display: flex; flex-direction: column; gap: 1px; margin-bottom: 4px; padding: 2px 0 2px 10px; border-left: 2px solid var(--accent); font-size: 12px; line-height: 1.45; min-width: 0; }
 .reply-to { color: var(--text-2); font-weight: 600; }
+.reply-open { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.reply-open:hover { text-decoration: underline; }
 .reply-quote { color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all; overflow-wrap: anywhere; }
 .chip-box { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 14px; background: var(--hover); font-size: 13px; color: var(--text-2); }
 .chip-box button { border: 0; border-radius: 9px; padding: 3px 8px; background: var(--composer); color: var(--text); font-size: 12px; box-shadow: 0 0 0 1px var(--composer-edge); }

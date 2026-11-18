@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sidechat 시안 B: 옆에서 들어오는 말풍선">
+  <defs><clipPath id="tile"><rect width="128" height="128" rx="30"/></clipPath></defs>
+  <rect width="128" height="128" rx="30" fill="#3B2A20"/>
+  <g clip-path="url(#tile)">
+    <!-- a bubble sliding in from the right edge, like a side panel -->
+    <path d="M48 30h96v68H74L56 112V98h-8a18 18 0 0 1-18-18V48a18 18 0 0 1 18-18z" fill="#FFDA2E"/>
+  </g>
+  <circle cx="58" cy="64" r="7" fill="#3B2A20"/>
+  <circle cx="80" cy="64" r="7" fill="#3B2A20"/>
+  <circle cx="102" cy="64" r="7" fill="#3B2A20"/>
+</svg>

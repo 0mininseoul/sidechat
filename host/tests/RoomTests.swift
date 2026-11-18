@@ -138,10 +138,22 @@ enum RoomTests {
                                    n("AXStaticText", 58, 4410, 212, 16, value: "알림톡 안내 문구")])
         let above = RoomRow(cells: [n("AXTextArea", 18, 3950, 344, 45, value: "채널 안내 문구"), n("AXButton", 9, 3944, 362, 58, pressable: true)])
         let business = parseRoom([above, channelCard], window: window)
-        ParserTests.check(business.map(\.kind) == ["system", "photo", "text"], "a channel card is a photo and its text, under a notice line")
-        ParserTests.check(business[1].sender == "합성 채널" && business[1].imageNodes == [6] && business[2].time == "오후 2:10", "the card keeps its channel, time and image")
-        ParserTests.check(business[2].text == "주문이 접수됐어요." && business[2].buttons && business[2].imageNodes == [8], "the card's text points at its buttons; its footer is left out")
-        ParserTests.check(messageJSON(business[2], imageIds: [], itemId: "item-4")["buttons"] as? Bool == true
+        // A card's images are left out: their captures came out misplaced in channel rooms (2026-11-18), and the card
+        // itself opens in KakaoTalk.
+        ParserTests.check(business.map(\.kind) == ["system", "text"], "a channel card is its text, under a notice line")
+        ParserTests.check(business[1].sender == "합성 채널" && business[1].time == "오후 2:10", "the card keeps its channel and time")
+        ParserTests.check(business[1].text == "주문이 접수됐어요." && business[1].buttons && business[1].imageNodes == [8], "the card's text points at its buttons; its footer is left out")
+        // Labels and values side by side in a card are one line, as KakaoTalk shows them.
+        let fields = RoomRow(cells: [n("AXButton", 14, 6000, 36, 36, description: true), n("AXStaticText", 59, 5999, 53, 18, value: "합성 채널"),
+                                     n("AXStaticText", 273, 6435, 46, 16, value: "오전 9:00"), b(58, 6023, 212, 428), b(58, 6023, 212, 428),
+                                     n("AXStaticText", 68, 6033, 192, 17, value: "알림 머리"), b(58, 6058, 212, 107), n("AXImage", 58, 6058, 212, 107),
+                                     n("AXStaticText", 68, 6183, 134, 18, value: "상품 이름"), n("AXStaticText", 68, 6247, 47, 17, value: "이름표 1"),
+                                     n("AXStaticText", 119, 6247, 141, 17, value: "값 1"), n("AXStaticText", 68, 6265, 47, 17, value: "이름표 2"),
+                                     n("AXStaticText", 119, 6265, 141, 17, value: "값 2"), n("AXTextArea", 69, 6309, 190, 45, value: "본문"), b(59, 6363, 210, 78),
+                                     n("AXImage", 247, 6012, 34, 34, description: true)])
+        let fieldCard = parseRoom([fields], window: window)
+        ParserTests.check(fieldCard.map(\.kind) == ["text"] && fieldCard[0].text == "알림 머리\n상품 이름\n이름표 1  값 1\n이름표 2  값 2\n본문", "fields read as label and value on one line")
+        ParserTests.check(messageJSON(business[1], imageIds: [], itemId: "item-4")["buttons"] as? Bool == true
                           && messageJSON(business[0], imageIds: [], itemId: nil)["buttons"] as? Bool == false, "buttons go out as a flag")
         let linkCard = RoomRow(cells: [n("AXButton", 168, 1100, 212, 361, pressable: true), n("AXButton", 168, 1100, 212, 329, pressable: true),
                                        n("AXTextArea", 179, 1300, 190, 15, value: "카드 제목"), n("AXButton", 169, 1340, 210, 38, pressable: true)])
@@ -168,14 +180,23 @@ enum RoomTests {
                       n("AXStaticText", x + 11, 5490, 190, 17, value: "카드 \(i + 1) 끝", nested: true)]
         }
         let carousel = parseRoom([RoomRow(cells: strip)], window: window)
-        ParserTests.check(carousel.map(\.kind) == ["photo", "text", "text"], "a carousel is its cards; only the card in view brings its image")
-        ParserTests.check(carousel[0].imageNodes == [9] && carousel[1].text == "카드 1 제목\n카드 1 설명\n카드 1 끝" && carousel[1].imageNodes == [13] && carousel[1].buttons, "a card is its title, text and buttons")
-        ParserTests.check(carousel[2].text == "카드 2 제목\n카드 2 설명\n카드 2 끝" && carousel.allSatisfy { $0.sender == "(광고) 합성 채널" && $0.time == "오후 2:20" }, "every card keeps the channel and time")
+        ParserTests.check(carousel.map(\.kind) == ["text", "text"], "a carousel is its cards' texts")
+        ParserTests.check(carousel[0].text == "카드 1 제목\n카드 1 설명\n카드 1 끝" && carousel[0].imageNodes == [13] && carousel[0].buttons, "a card is its title, text and buttons")
+        ParserTests.check(carousel[1].text == "카드 2 제목\n카드 2 설명\n카드 2 끝" && carousel.allSatisfy { $0.sender == "(광고) 합성 채널" && $0.time == "오후 2:20" }, "every card keeps the channel and time")
         // The host reads only a carousel's first card; that alone is a photo and a text with buttons.
         let firstCard = parseRoom([RoomRow(cells: Array(strip.prefix(15)))], window: window)
-        ParserTests.check(firstCard.map(\.kind) == ["photo", "text"] && firstCard[1].buttons, "a carousel read to its first card shows that card")
+        ParserTests.check(firstCard.map(\.kind) == ["text"] && firstCard[0].buttons, "a carousel read to its first card shows that card")
         let unread = parseRoom([RoomRow(cells: Array(strip.prefix(6)))], window: window)
         ParserTests.check(unread.map(\.kind) == ["unknown"] && unread[0].sender == "(광고) 합성 채널", "a carousel not read yet is shown as one to see in KakaoTalk")
+
+        // After a scroll KakaoTalk can still show the old position (2026-11-18: a card photo showed the input bar), so a
+        // capture after a scroll is taken again until two in a row agree.
+        var shots = [1, 2, 2, 3].makeIterator()
+        var waits = 0
+        ParserTests.check(try settledCapture(attempts: 4, take: { shots.next()! }, same: ==, wait: { waits += 1 }) == 2 && waits == 2, "a capture is kept once two in a row agree")
+        var moving = [1, 2, 3, 4, 5].makeIterator()
+        ParserTests.check(try settledCapture(attempts: 4, take: { moving.next()! }, same: ==, wait: {}) == 4, "a capture that never settles is the last of the tries")
+        ParserTests.check(similarShots([10, 20, 30], [12, 18, 30]) && !similarShots([10, 20, 30], [10, 60, 30]) && !similarShots([1], [1, 2]), "shots agree when every sample is close")
 
         // Opening a room: windows on other desktops can show up beside the new one (2026-11-18: three channel rooms
         // stopped with ROOM_AMBIGUOUS and stayed open). The new window is the one with the room's name.

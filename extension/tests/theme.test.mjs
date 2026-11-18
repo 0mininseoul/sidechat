@@ -140,9 +140,10 @@ test('what is being sent shows on its own line', () => {
 test('messages on their way each get a line, in the order sent', () => {
   fakeDom();
   const container = document.createElement('div');
-  renderTerminal(container, room([], { outbox: [{ id: 'out-1', status: 'sent', text: '하나', photoCount: 0 }, { id: 'out-2', status: 'sending', text: '둘', photoCount: 0 }] }), handlers(), new Set());
+  renderTerminal(container, room([], { outbox: [{ id: 'out-1', status: 'sent', text: '하나', photoCount: 0, time: '오후 7:01' }, { id: 'out-2', status: 'sending', text: '둘', photoCount: 0, time: '오후 7:02' }] }), handlers(), new Set());
   const text = words(container);
-  assert.match(text, /나: 하나[^(]*나: 둘 \(보내는 중\)/);
+  // A message on its way looks sent (2026-11-18 user request); only a failure is marked.
+  assert.match(text, /\[19:01\] 나: 하나\[19:02\] 나: 둘$/);
 });
 
 test('the wait for a room is a single line', () => {
@@ -237,4 +238,29 @@ test("a channel card's buttons open the card in KakaoTalk, in both themes", asyn
     opens[0].click();
     assert.deepEqual(calls.calls, [['show', 'item-4']], render.name);
   }
+});
+
+test('a message on its way looks like one sent, with its time; a failure is still marked', async () => {
+  fakeDom();
+  const { renderThread } = await import('../src/view-room.mjs');
+  const container = document.createElement('div');
+  renderThread(container, room([], { outbox: [{ id: 'out-1', status: 'sending', text: '바로 보임', photoCount: 0, time: '오후 7:01' },
+    { id: 'out-2', status: 'failed', text: '실패', photoCount: 0, time: '오후 7:02' }] }), handlers(), new Set());
+  const [sending, failed] = container.children;
+  assert.ok(!find(sending, node => /pending/.test(node.className)), 'no waiting look');
+  assert.ok(!/보내는 중/.test(words(sending)));
+  assert.match(words(sending), /오후 7:01/);
+  assert.match(words(failed), /보내지 못했어요/);
+});
+
+test('a reply that could not be read opens its place in KakaoTalk', async () => {
+  fakeDom();
+  const { renderThread } = await import('../src/view-room.mjs');
+  const calls = handlers();
+  const container = document.createElement('div');
+  renderThread(container, room([message({ text: '합성 답장 본문', replyId: 'r1' })], { replies: { r1: { status: 'fallback', tries: 2 } } }), calls, new Set());
+  const open = find(container, node => node.tag === 'button' && /카카오톡에서 보기/.test(node.textContent));
+  assert.ok(open);
+  open.click();
+  assert.deepEqual(calls.calls, [['show', 'r1']]);
 });

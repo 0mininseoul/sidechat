@@ -4,6 +4,15 @@
 
 **먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 시험판이고, 방 진입·메시지 읽기·전송이 구현돼 있다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
 
+## 2026-11-18 카드는 글로, 바로 보낸 것처럼, 캡처 다시 찍기, 로고 시안 (사양 7.29~7.31)
+
+- **채널 카드:** 이미지를 빼고 글로. 나란한 이름표·값은 한 줄(`RoomParser.swift` 카드 경로). 카드 사진이 어긋난 원인은 못 찾았다(7.29).
+- **보내기:** 보내는 순간 보낸 시각이 붙은 보통 말풍선(`clockAt`, `room-model.mjs`). 실패·미확인만 표시.
+- **캡처:** 스크롤 뒤 `settledCapture`(`Capture.swift`). 답장 인용은 한 번 더 읽고, 못 읽으면 '카카오톡에서 보기'.
+- **로고:** 시안 A·B·C는 `docs/logo-concepts/`. 사용자가 A안을 패널 배경 같은 파란 톤으로 골랐다. 원본 `extension/icons/sidechat.svg`(16·32px는 `sidechat-small.svg`), `swift scripts/render_icons.swift`가 확장 PNG와 설치 앱 `installer/AppIcon.icns`를 만든다. 설치 앱에 아이콘을 처음 넣었다.
+- **게시:** 0.1.14 공증 DMG를 베타 페이지에 올렸다(새 로고·앱 아이콘 포함, DMG 1.3MB).
+- **시험:** 채널 방 D(편의점 채널)는 사용자 허락으로 열었다. 사용자가 카카오톡을 쓰면 `LIST_UNAVAILABLE`·`KAKAO_OTHER_PANE`으로 멈춘다.
+
 ## 2026-11-07~18 답장, 카카오톡 채널 메시지, 방 열기 (사양 7.26~7.28, 0.1.13)
 
 - **답장:** `replyQuoteRect`, `replyLabel`(`RoomParser.swift`), `recognizeLines`(`Capture.swift`), 명령 `getRoomReply`, 패널 `ensureReply`·`replyBlock`. 실제 답장 하나에서 이름과 인용 글이 맞게 읽혔다.

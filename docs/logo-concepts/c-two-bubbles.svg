@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sidechat 시안 C: 겹친 두 말풍선">
+  <rect width="128" height="128" rx="30" fill="#FFDA2E"/>
+  <!-- the main chat -->
+  <path d="M30 24h42a16 16 0 0 1 16 16v20a16 16 0 0 1-16 16H44L30 88V76a16 16 0 0 1-16-16V40a16 16 0 0 1 16-16z" fill="#3B2A20"/>
+  <!-- the side chat, beside it -->
+  <path d="M66 58h32a16 16 0 0 1 16 16v14a16 16 0 0 1-16 16v12l-14-12H66a16 16 0 0 1-16-16V74a16 16 0 0 1 16-16z" fill="#FFF6C9" stroke="#3B2A20" stroke-width="7" stroke-linejoin="round"/>
+</svg>

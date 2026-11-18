@@ -46,6 +46,36 @@ func recognizeText(_ image: CGImage) -> String? {
     return text.isEmpty ? nil : String(text.prefix(100))
 }
 
+// After a scroll the window can still show the old position although its frames say the new one (2026-11-18: card
+// photos showed KakaoTalk's input bar). Takes again until two shots in a row agree, or the tries run out.
+func settledCapture<Shot>(attempts: Int, take: () throws -> Shot, same: (Shot, Shot) -> Bool, wait: () -> Void) rethrows -> Shot {
+    var last = try take()
+    for _ in 1..<max(1, attempts) {
+        wait()
+        let next = try take()
+        if same(last, next) { return next }
+        last = next
+    }
+    return last
+}
+
+// A small grey thumbnail of a shot, to tell whether two shots show the same thing.
+func shotSample(_ image: CGImage) -> [UInt8] {
+    let side = 24
+    var pixels = [UInt8](repeating: 0, count: side * side)
+    pixels.withUnsafeMutableBytes { buffer in
+        guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+        context.interpolationQuality = .low
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    return pixels
+}
+
+func similarShots(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+    a.count == b.count && zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 8 }
+}
+
 // The lines of a capture from top to bottom, each as read.
 func recognizeLines(_ image: CGImage) -> [String] {
     let request = VNRecognizeTextRequest()

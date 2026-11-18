@@ -126,8 +126,7 @@ export function renderTerminal(container, room, handlers, opened) {
   });
   for (const item of room.outbox) {
     const label = SENDING_TEXT[item.status];
-    const tone = item.status === 'failed' || item.status === 'unconfirmed' ? ' term-warn' : item.status === 'sending' ? ' term-dim' : '';
-    out.push(element('div', `term-line${tone}`, `[${NO_TIME}] 나: ${outboxText(item)}${label ? ` (${label})` : ''}`));
+    out.push(element('div', `term-line${label ? ' term-warn' : ''}`, `[${clock(item.time)}] 나: ${outboxText(item)}${label ? ` (${label})` : ''}`));
   }
   container.replaceChildren(...out);
 }

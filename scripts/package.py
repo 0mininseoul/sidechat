@@ -57,10 +57,13 @@ def build_app(version, identity):
     info = {'CFBundleIdentifier': 'com.sidechat.app', 'CFBundleName': 'Sidechat', 'CFBundleDisplayName': 'Sidechat',
             'CFBundleExecutable': 'Sidechat', 'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version,
             'CFBundleVersion': '1', 'LSMinimumSystemVersion': '26.0', 'LSApplicationCategoryType': 'public.app-category.productivity',
-            'NSHumanReadableCopyright': 'Sidechat beta', 'CFBundleDevelopmentRegion': 'ko', 'CFBundleLocalizations': ['ko']}
+            'NSHumanReadableCopyright': 'Sidechat beta', 'CFBundleDevelopmentRegion': 'ko', 'CFBundleLocalizations': ['ko'],
+            'CFBundleIconFile': 'AppIcon'}
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
     # Declares Korean so the system's own menu items (About, Hide, Quit) follow the window's language.
     (app / 'Contents/Resources/ko.lproj').mkdir(parents=True)
+    # The logo (scripts/render_icons.swift makes it from extension/icons/sidechat.svg).
+    shutil.copy2(ROOT / 'installer/AppIcon.icns', app / 'Contents/Resources/AppIcon.icns')
     sources = sorted((ROOT / 'installer/Sources').glob('*.swift')) + [ROOT / 'host/Sources/Usage.swift', ROOT / 'host/GeneratedOrigin.swift']
     run('swiftc', '-O', '-parse-as-library', '-target', 'arm64-apple-macos26.0', '-module-cache-path', BUILD / 'module-cache',
         '-o', app / 'Contents/MacOS/Sidechat', *sources)

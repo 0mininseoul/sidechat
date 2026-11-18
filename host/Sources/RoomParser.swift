@@ -143,8 +143,8 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
         let count = joined?.count ?? statics.first { matches($0.value, countPattern) }?.value.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         let names = statics.filter { !looksLikeTime($0.value) && !matches($0.value, countPattern) && !($0.value ?? "").isEmpty }
 
-        // Channel messages (spec 7.27): a carousel of cards, or one card. Each card is its image, when it can be
-        // captured, and its text, which points at the card's buttons.
+        // Channel messages (spec 7.27): a carousel of cards, or one card. Each card is its text, which points at the
+        // card's buttons. Card images are left out: their captures came out misplaced (2026-11-18, spec 7.29).
         // A card's bubble is two pressable buttons of the same frame; a link card's two buttons differ in height.
         let cardButtons = cells.indices.filter { isCardButton(cells[$0]) }
         let paired = cardButtons.filter { index in
@@ -162,14 +162,18 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
             for bubble in bubbles.sorted(by: { cells[$0].frame.minX < cells[$1].frame.minX }) {
                 let box = cells[bubble].frame
                 let members = cells.indices.filter { $0 != bubble && cells[$0].nested == cells[bubble].nested && box.contains(CGPoint(x: cells[$0].frame.midX, y: cells[$0].frame.midY)) }
-                let image = members.filter { cells[$0].role == "AXImage" && !cells[$0].hasDescription && min(cells[$0].frame.width, cells[$0].frame.height) >= 60 }
-                    .max { cells[$0].frame.width * cells[$0].frame.height < cells[$1].frame.width * cells[$1].frame.height }
                 let areas = members.filter { cells[$0].role == "AXTextArea" }
                 let bodyEnd = areas.map { cells[$0].frame.maxY }.max() ?? box.minY
                 // A lone card's statics below its text are the channel's footer; a carousel card's last line is its own.
                 let texts = members.filter { [ "AXStaticText", "AXTextArea" ].contains(cells[$0].role) && (cells[bubble].nested || cells[$0].frame.minY < bodyEnd) }
-                    .sorted { cells[$0].frame.minY < cells[$1].frame.minY }
-                let text = texts.compactMap { cells[$0].value?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+                    .sorted { (cells[$0].frame.minY, cells[$0].frame.minX) < (cells[$1].frame.minY, cells[$1].frame.minX) }
+                // A label and its value sit side by side; KakaoTalk shows them as one line.
+                var lines: [[Int]] = []
+                for index in texts {
+                    if let last = lines.last?.last, abs(cells[last].frame.minY - cells[index].frame.minY) <= 3 { lines[lines.count - 1].append(index) } else { lines.append([index]) }
+                }
+                let text = lines.map { $0.compactMap { cells[$0].value?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "  ") }
+                    .filter { !$0.isEmpty }.joined(separator: "\n")
                 let action = members.filter { isCardButton(cells[$0]) && !paired.contains($0) && cells[$0].frame.height < 130 && cells[$0].frame.minY >= bodyEnd - 2 }
                     .max { cells[$0].frame.minY < cells[$1].frame.minY }
                 let message = { (kind: String, text: String?, nodes: [Int]) -> RoomMessage in
@@ -178,7 +182,6 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
                                        width: frames.first.map { Int($0.width.rounded()) }, height: frames.first.map { Int($0.height.rounded()) },
                                        urls: text.map { urls(in: $0, links: members.flatMap { cells[$0].links }) } ?? [], rowIndex: rowIndex)
                 }
-                if let image, cells[image].frame.minX >= window.minX - 1, cells[image].frame.maxX <= window.maxX + 1 { messages.append(message("photo", nil, [image])) }
                 if !text.isEmpty {
                     var card = message("text", String(text.prefix(10_000)), action.map { [$0] } ?? [])
                     card.buttons = action != nil
