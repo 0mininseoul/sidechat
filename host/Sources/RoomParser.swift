@@ -15,7 +15,11 @@ struct RoomNode {
     var label: String? = nil
 }
 
-struct RoomRow { let cells: [RoomNode] }
+struct RoomRow {
+    let cells: [RoomNode]
+    // Where the row starts on screen. KakaoTalk 26.10 tells a reply only by the space above its text (2026-11-27).
+    var top: CGFloat? = nil
+}
 
 struct RoomMessage: Equatable {
     let kind: String
@@ -46,6 +50,18 @@ func replyQuoteRect(bubble: CGRect, text: CGRect) -> CGRect? {
     let top = text.minY - bubble.minY
     guard top >= 30 else { return nil }
     return CGRect(x: bubble.minX, y: bubble.minY, width: bubble.width, height: top - 2)
+}
+
+// KakaoTalk 26.10 draws no bubble (2026-11-27): the text area is as wide as the bubble, and a reply's "…에게 답장" and
+// quote are drawn in the space between the row's top, or the sender's name, and the text (67pt; a plain text 13-18pt).
+func quoteTop(row: CGFloat, text: CGRect, others: [CGRect]) -> CGFloat {
+    // Only what is above the text: the profile picture sits beside it.
+    others.filter { $0.maxY <= text.minY + 1 && $0.maxX > text.minX && $0.minX < text.maxX }.map(\.maxY).reduce(row, max)
+}
+
+func replyQuoteAbove(text: CGRect, top: CGFloat) -> CGRect? {
+    guard text.minY - top >= 30 else { return nil }
+    return CGRect(x: text.minX - 8, y: top + 2, width: text.width + 16, height: text.minY - top - 4)
 }
 
 struct ReplyLabel: Equatable {
@@ -252,6 +268,10 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
             if let area = textAreas.first, let bubble = cells.indices.first(where: { cells[$0].role == "AXImage" && cells[$0].frame.contains(CGPoint(x: area.frame.midX, y: area.frame.midY)) }),
                replyQuoteRect(bubble: cells[bubble].frame, text: area.frame) != nil {
                 message.replyNode = bubble
+            } else if let area = textAreas.first, let rowTop = row.top, !cells.contains(where: { $0.role == "AXImage" && $0.frame.contains(CGPoint(x: area.frame.midX, y: area.frame.midY)) }),
+                      replyQuoteAbove(text: area.frame, top: quoteTop(row: rowTop, text: area.frame, others: top.filter { $0.frame != area.frame }.map(\.frame))) != nil {
+                // The row itself comes right after its parts, so the whole quote can be brought on screen.
+                message.replyNode = cells.count
             }
             messages.append(message)
         } else {

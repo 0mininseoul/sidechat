@@ -14,7 +14,9 @@ struct RoomShapeProbe {
         let count = Int(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "20") ?? 20
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: KakaoApp.bundleID).first else { print("STOP no KakaoTalk"); return }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
-        let found = KakaoApp.everyWindow(ax).filter { windowIsRoom(title: KakaoApp.string($0, kAXTitleAttribute), room: title) }
+        // "--only" takes the one open room window, so its name never has to be typed.
+        let listTitles = ["KakaoTalk", "카카오톡"]
+        let found = KakaoApp.everyWindow(ax).filter { title == "--only" ? !listTitles.contains(KakaoApp.string($0, kAXTitleAttribute) ?? "") : windowIsRoom(title: KakaoApp.string($0, kAXTitleAttribute), room: title) }
         guard found.count == 1, let window = found.first, let frame = KakaoApp.frame(window),
               let area = KakaoApp.children(window).first(where: { KakaoApp.role($0) == kAXScrollAreaRole && KakaoApp.children($0).contains { KakaoApp.role($0) == kAXTableRole } }),
               let table = KakaoApp.children(area).first(where: { KakaoApp.role($0) == kAXTableRole }) else { print("STOP windows", found.count); return }
@@ -29,8 +31,16 @@ struct RoomShapeProbe {
             if let o = at(1), CFGetTypeID(o) == AXValueGetTypeID() { AXValueGetValue(o as! AXValue, .cgPoint, &p) }
             if let o = at(2), CFGetTypeID(o) == AXValueGetTypeID() { AXValueGetValue(o as! AXValue, .cgSize, &z) }
             var flags: [String] = []
-            if let t = at(3) as? String, !t.isEmpty { flags.append("value=\(t.count)c\(t.components(separatedBy: "\n").count)l") }
-            if let t = at(4) as? String, !t.isEmpty { flags.append("desc=\(t.count)c") }
+            // Marks only: whether a text looks like a reply label, ends cut short, or is KakaoTalk's own button word.
+            func marks(_ t: String) -> String {
+                var m: [String] = []
+                if t.range(of: "에게 답장\\s*\\z", options: .regularExpression) != nil { m.append("reply-label") }
+                if t.hasSuffix("…") || t.hasSuffix("...") { m.append("cut") }
+                if ["전체보기", "전체 보기", "더보기", "답장", "원문 보기"].contains(t.trimmingCharacters(in: .whitespacesAndNewlines)) { m.append("word=" + t) }
+                return m.isEmpty ? "" : "!" + m.joined(separator: "!")
+            }
+            if let t = at(3) as? String, !t.isEmpty { flags.append("value=\(t.count)c\(t.components(separatedBy: "\n").count)l" + marks(t)) }
+            if let t = at(4) as? String, !t.isEmpty { flags.append("desc=\(t.count)c" + marks(t)) }
             if role == "Button" { var a: CFArray?; AXUIElementCopyActionNames(e, &a); flags.append("actions=" + ((a as? [String]) ?? []).map { $0.replacingOccurrences(of: "AX", with: "") }.joined(separator: "+")) }
             var line = "\(role)[\(Int(z.width))x\(Int(z.height)) @\(Int(p.x - origin.x)),\(Int(p.y - origin.y))]{\(flags.joined(separator: ","))}"
             if let kids = at(5) as? [AXUIElement], !kids.isEmpty, role != "TextArea" { line += depth < 2 ? "(" + kids.prefix(12).map { describe($0, origin: origin, depth: depth + 1) }.joined(separator: " ") + ")" : "(\(kids.count))" }
@@ -49,12 +59,12 @@ struct RoomShapeProbe {
                 return RoomNode(role: v.role, frame: v.frame, value: [kAXStaticTextRole, kAXTextAreaRole].contains(v.role) ? v.value : nil,
                                 hasDescription: !(v.description ?? "").isEmpty, pressable: v.role == kAXButtonRole && ((actions as? [String]) ?? []).contains(kAXPressAction), links: [],
                                 label: v.role == kAXButtonRole ? v.description : nil)
-            }))
+            }, top: KakaoApp.frame(cell)?.minY))
         }
         let messages = parseRoom(parsed, window: frame)
         print("window", Int(frame.width), "x", Int(frame.height), "rows", rows.count, "messages", messages.count)
         for (index, row) in rows.enumerated() {
-            let made = messages.filter { $0.rowIndex == index }.map { "\($0.kind)\($0.mine ? "/mine" : "")\($0.sender != nil ? "/sender" : "")\($0.time != nil ? "/time" : "")" }
+            let made = messages.filter { $0.rowIndex == index }.map { "\($0.kind)\($0.mine ? "/mine" : "")\($0.sender != nil ? "/sender" : "")\($0.time != nil ? "/time" : "")\($0.replyNode != nil ? "/reply" : "")\($0.imageNodes.isEmpty ? "" : "/item")" }
             let parts = KakaoApp.children(row).first.map(KakaoApp.children) ?? []
             // Positions from the window's top-left corner, so rows can be compared with each other.
             let origin = frame.origin

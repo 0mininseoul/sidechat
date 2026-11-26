@@ -182,8 +182,15 @@ final class RoomSession {
     // Reads whom a reply answers and what, from the top of its bubble (spec 7.26). KakaoTalk draws these only.
     func reply(token: String, itemId: String) throws -> [String: Any] {
         if let known = replyLabels["\(token)/\(itemId)"] { return known }
-        let quote = try capturedElement(token: token, id: itemId, inset: 0) { bubble, frame in
-            let text = KakaoApp.copy(bubble, kAXParentAttribute).map { KakaoApp.children($0 as! AXUIElement) }?
+        let quote = try capturedElement(token: token, id: itemId, inset: 0) { item, frame in
+            // KakaoTalk 26.10 points at the row: the quote is the space above its text (2026-11-27).
+            if KakaoApp.role(item) == kAXCellRole {
+                let parts = KakaoApp.children(item)
+                guard let text = parts.first(where: { KakaoApp.role($0) == kAXTextAreaRole }).flatMap(KakaoApp.frame) else { return nil }
+                let others = parts.filter { KakaoApp.role($0) != kAXTextAreaRole }.compactMap(KakaoApp.frame)
+                return replyQuoteAbove(text: text, top: quoteTop(row: frame.minY, text: text, others: others))
+            }
+            let text = KakaoApp.copy(item, kAXParentAttribute).map { KakaoApp.children($0 as! AXUIElement) }?
                 .filter { KakaoApp.role($0) == kAXTextAreaRole }.compactMap(KakaoApp.frame)
                 .first { frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
             return text.flatMap { replyQuoteRect(bubble: frame, text: $0) }
@@ -405,8 +412,9 @@ final class RoomSession {
                     }
                 }
             }
-            elements.insert(rowElements, at: 0)
-            parsed.insert(RoomRow(cells: cells + nestedNodes), at: 0)
+            // The row itself comes after its parts: a 26.10 reply's quote is captured from it.
+            elements.insert(rowElements + [cell], at: 0)
+            parsed.insert(RoomRow(cells: cells + nestedNodes, top: KakaoApp.frame(cell)?.minY), at: 0)
         }
         return (parsed, elements)
     }

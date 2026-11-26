@@ -123,6 +123,26 @@ enum RoomTests {
         ParserTests.check(replyLabel(lines: ["사진"])?.to == nil && replyLabel(lines: ["사진"])?.quote == "사진", "a quote without a readable label keeps the quote")
         ParserTests.check(replyLabel(lines: ["  "]) == nil && replyLabel(lines: []) == nil, "nothing read is nothing")
         ParserTests.check(replyLabel(lines: ["나에게 답장"])?.to == "나" && replyLabel(lines: ["나에게 답장"])?.quote == nil, "a label alone is kept")
+        // KakaoTalk 26.10 draws no bubble: a reply's text starts far below its row's top (measured 2026-11-27: 67pt, a plain
+        // text 13-18pt) and the quote is drawn in between. The reply then points at the row itself, one past its parts.
+        let myReply26 = RoomRow(cells: [n("AXTextArea", 165, 3467, 197, 14, value: "합성 답")], top: 3400)
+        let plain26 = RoomRow(cells: [n("AXTextArea", 80, 3613, 282, 16, value: "합성 글")], top: 3600)
+        let otherFirst26 = RoomRow(cells: [n("AXButton", 14, 3700, 36, 36, description: true), n("AXStaticText", 60, 3700, 40, 18, value: "합성 친구"),
+                                           n("AXTextArea", 60, 3722, 200, 16, value: "합성 첫 글")], top: 3700)
+        let otherReply26 = RoomRow(cells: [n("AXButton", 14, 3800, 36, 36, description: true), n("AXStaticText", 60, 3800, 40, 18, value: "합성 친구"),
+                                           n("AXTextArea", 60, 3870, 200, 16, value: "합성 남의 답")], top: 3800)
+        let untold = RoomRow(cells: [n("AXTextArea", 165, 3967, 197, 14, value: "합성 답")])
+        let replies26 = parseRoom([myReply26, plain26, otherFirst26, otherReply26, untold], window: window)
+        ParserTests.check(replies26.map(\.kind) == ["text", "text", "text", "text", "text"] && replies26[0].mine && replies26[3].sender == "합성 친구", "26.10 replies stay texts")
+        ParserTests.check(replies26[0].replyNode == 1 && replies26[3].replyNode == 3, "a 26.10 reply points at its row")
+        ParserTests.check(replies26[1].replyNode == nil && replies26[2].replyNode == nil, "a plain 26.10 text, or one under its sender's name, is no reply")
+        ParserTests.check(replies26[4].replyNode == nil, "a row without its top is never a 26.10 reply")
+        ParserTests.check(replyQuoteAbove(text: CGRect(x: 165, y: 386, width: 197, height: 14), top: 319) == CGRect(x: 157, y: 321, width: 213, height: 63),
+                          "the 26.10 quote is the space above the text")
+        ParserTests.check(replyQuoteAbove(text: CGRect(x: 80, y: 421, width: 282, height: 16), top: 408) == nil, "no 26.10 quote above a plain text")
+        ParserTests.check(quoteTop(row: 3800, text: CGRect(x: 60, y: 3870, width: 200, height: 16),
+                                   others: [CGRect(x: 14, y: 3800, width: 36, height: 36), CGRect(x: 60, y: 3800, width: 40, height: 18), CGRect(x: 60, y: 3890, width: 48, height: 16)]) == 3818,
+                          "the quote starts under the sender's name, not under the picture beside the text")
 
         // KakaoTalk's notices (someone joined or left, the read marker) are a text area with no bubble, name or time.
         let joined = RoomRow(cells: [n("AXTextArea", 124, 3500, 132, 15, value: "합성 친구님이 들어왔습니다.")])
