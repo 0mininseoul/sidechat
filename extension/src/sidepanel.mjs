@@ -11,7 +11,7 @@ import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
 import { reportUsage } from './usage.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
-import { forgetLastRoom, readCachedList, readLive, readTab, resume, saveCachedList, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
+import { forgetLastRoom, readCachedList, readCachedRoom, readLive, readTab, resume, saveCachedList, saveCachedRoom, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
 import { titleRows } from './chat-index.mjs';
 
 const $ = id => document.getElementById(id);
@@ -86,8 +86,12 @@ function showRoom(on) {
   $('view-room').inert = !on;
 }
 
+// Which kept room the open room is saved under; rooms are told by name, as ids change with every connection.
+let roomKey = null;
+const keyOf = chat => `${chat.isSelf ? 'self' : 'room'}:${chat.title}`;
+
 // `ready` is the connection still being made when the panel comes back to a room.
-function openChat(chat, ready) {
+async function openChat(chat, ready) {
   stuckToBottom = true;
   lastScrollTop = 0;
   showRoom(true);
@@ -102,7 +106,10 @@ function openChat(chat, ready) {
   const draft = keptChat?.title === chat.title && keptChat.isSelf === chat.isSelf ? keptChat.draft : chat.draft;
   keptChat = null;
   const { chats, synced } = model.state;
-  return room.open({ ...chat, draft, titleRows: titleRows(chats, chat.title, synced) }, ready).then(result => {
+  // What this room showed last time comes first (2026-11-26 user request).
+  roomKey = model.state.source === 'mock' ? null : keyOf(chat);
+  const kept = roomKey ? await readCachedRoom(session, roomKey) : null;
+  return room.open({ ...chat, draft, titleRows: titleRows(chats, chat.title, synced) }, ready, kept).then(result => {
     // KakaoTalk already has a window with this name open; only the whole list can tell whether the name is unique.
     if (room.state.error === 'ROOM_LIST_PENDING') model.loadAll();
     return result;
@@ -243,8 +250,9 @@ function renderRoom(state) {
   if (!editing || $('message').value !== state.draft) {
     if ($('message').value !== state.draft) { $('message').value = state.draft; resizeComposer(); }
   }
-  $('message').disabled = !state.canSend;
-  $('attach').disabled = !state.canSend;
+  // While a kept thread shows, writing goes on; sending waits for KakaoTalk's first read.
+  $('message').disabled = !state.canSend && !state.kept;
+  $('attach').disabled = !state.canSend && !state.kept;
   // A message on its way does not hold the next one back; they go out in order (spec 7.21).
   $('send').disabled = !state.canSend || (!state.draft.trim() && !state.attachments.length);
   renderTray($('tray'), state.attachments, id => room.removeAttachment(id));
@@ -390,6 +398,16 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
 model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
+// What an open room shows is kept for the next time it opens, written again only when it changed.
+let keptRoom = null;
+room.subscribe(state => {
+  if (!roomKey || state.status !== 'open' || state.kept || !state.messages.length) return;
+  const ready = map => Object.keys(map).filter(id => map[id]?.status === 'ready').sort().join(',');
+  const shown = JSON.stringify([roomKey, state.messages.slice(-60), ready(state.images), ready(state.dates), ready(state.replies)]);
+  if (shown === keptRoom) return;
+  keptRoom = shown;
+  void saveCachedRoom(session, roomKey, state);
+});
 // The list read from KakaoTalk is kept for the next panel, which shows it at once (2026-11-26 user request); it is
 // written again only when it changed.
 let keptList = null;

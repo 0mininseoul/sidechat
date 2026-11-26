@@ -12,7 +12,7 @@ const RETRY_MS = 1500;
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
   draft: '', draftNotice: null, outbox: [], attachments: [], attachError: null,
-  images: {}, previews: {}, dates: {}, replies: {}, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
+  images: {}, previews: {}, dates: {}, replies: {}, kept: false, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
@@ -82,11 +82,14 @@ export class RoomModel {
   #set(patch) { Object.assign(this.#state, patch); this.#emit(); }
 
   // `ready` is a connection still being made; the room shows as opening until it is there.
-  async open(chat, ready) {
+  // `kept` is what this room showed last time; it shows at once and the first read replaces it. Its ids belong to an
+  // earlier connection, so nothing in it is captured again.
+  async open(chat, ready, kept = null) {
     if (this.#state.status !== 'idle') await this.close();
     const generation = ++this.#generation;
     this.#halted = false;
     this.#state = { ...idle(), status: 'opening', chatId: chat.id, title: chat.title, loading: true };
+    if (kept?.messages?.length) Object.assign(this.#state, { messages: kept.messages, images: kept.images ?? {}, dates: kept.dates ?? {}, replies: kept.replies ?? {}, kept: true });
     this.#emit();
     this.#listModel?.setListInterval(LIST_INTERVAL_IN_ROOM);
     this.#listModel?.holdSync(true);
@@ -101,11 +104,12 @@ export class RoomModel {
       if (generation !== this.#generation) { void this.#adapter.closeRoom(room.roomToken, room.draft).catch(() => {}); return; }
       this.#token = room.roomToken;
       this.#room = { token: room.roomToken, generation, draftAtOpen: room.draft, stopUpTo: 0 };
-      this.#set({ status: 'open', title: room.title, members: room.members, draft: chat.draft ?? room.draft, canSend: true });
+      // A kept thread is not what KakaoTalk shows now, so sending waits for the first read, which tells what was sent.
+      this.#set({ status: 'open', title: room.title, members: room.members, draft: this.#state.kept && this.#state.draft ? this.#state.draft : chat.draft ?? room.draft, canSend: !this.#state.kept });
       const data = await this.#adapter.readRoom(this.#token, 'bottom');
       if (generation !== this.#generation) return;
       const unread = chat.unreadCount ?? 0;
-      this.#set({ messages: data.messages, loading: false, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1, ...this.#timeCheck(data.messages) });
+      this.#set({ messages: data.messages, loading: false, kept: false, firstUnreadIndex: unread > 0 ? Math.max(0, data.messages.length - unread) : -1, ...this.#timeCheck(data.messages) });
       this.#schedule(this.#interval);
     } catch (error) {
       if (generation === this.#generation) this.#fail(error);
@@ -312,6 +316,7 @@ export class RoomModel {
   }
 
   async showInKakao(itemId) {
+    if (this.#state.kept) return;
     if (!this.#token) return;
     try { await this.#adapter.showInKakao(this.#token, itemId); }
     catch (error) { this.#set({ error: typeof error?.code === 'string' ? error.code : 'CONNECT_FAILED' }); }
@@ -330,6 +335,7 @@ export class RoomModel {
   // A photo that failed is tried again when asked (whatever the view says), and once on its own unless the reason says
   // that cannot help.
   async ensureImage(imageId, retry = false, wanted = () => true) {
+    if (this.#state.kept) return;
     const existing = this.#state.images[imageId];
     const again = existing?.status === 'error' && (retry || (existing.tries < 2 && !NO_AUTO_RETRY.has(existing.code)));
     if (!this.#token || (existing && !again)) return;
@@ -388,6 +394,7 @@ export class RoomModel {
 
   // Date dividers carry no readable text; their label is read from a capture once per divider.
   async ensureDate(itemId, wanted = () => true) {
+    if (this.#state.kept) return;
     if (!this.#token || this.#state.dates[itemId]) return;
     const generation = this.#generation;
     this.#set({ dates: { ...this.#state.dates, [itemId]: { status: 'loading' } } });
@@ -407,6 +414,7 @@ export class RoomModel {
   // A reply's bubble shows whom it answers and what, but only as a picture; that part is read once per reply, with
   // one more try a moment later if KakaoTalk was not ready.
   async ensureReply(replyId, wanted = () => true, retry = false) {
+    if (this.#state.kept) return;
     const existing = this.#state.replies[replyId];
     if (!this.#token || (existing && !(retry && existing.status === 'fallback'))) return;
     const generation = this.#generation;

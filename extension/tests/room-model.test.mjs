@@ -661,3 +661,26 @@ test('a message sent shows at once with the time it was sent, in the room\'s clo
     assert.equal(room.state.outbox[0].time, expected, shown);
   }
 });
+
+test('a room opened before shows what it showed at once; the first read replaces it, and nothing stale is captured', async () => {
+  const { adapter, room } = setup();
+  const kept = { messages: [message('지난 글'), message(null, { kind: 'photo', imageId: 'old-1', text: null })], images: { 'old-1': { status: 'ready', url: 'data:image/jpeg;base64,AA==', width: 1, height: 1 } }, dates: {}, replies: {} };
+  const read = deferred();
+  adapter.next.readRoom = [() => read.promise];
+  const opening = room.open(chatA, undefined, kept);
+  assert.deepEqual(room.state.messages.map(m => m.text), ['지난 글', null], 'shown before KakaoTalk answers');
+  assert.equal(room.state.kept, true);
+  assert.equal(room.state.images['old-1'].status, 'ready');
+  await settle();
+  await room.ensureImage('old-1', true);
+  await room.ensureReply('old-r');
+  assert.ok(!names(adapter).includes('getImage') && !names(adapter).includes('getReply'), 'kept ids belong to an earlier connection');
+  assert.equal(room.state.canSend, false, 'sending waits for what KakaoTalk shows now');
+  room.setDraft('먼저 쓴 글');
+  read.resolve({ messages: [message('새 글')], atStart: false });
+  await opening;
+  assert.deepEqual(room.state.messages.map(m => m.text), ['새 글']);
+  assert.equal(room.state.kept, false);
+  assert.equal(room.state.draft, '먼저 쓴 글', 'what was written meanwhile stays');
+  assert.equal(room.state.canSend, true);
+});

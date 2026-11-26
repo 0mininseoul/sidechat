@@ -4,6 +4,11 @@
 
 **먼저 `AGENTS.md`를 읽는다.** 현재 코드는 개인용 시험판이고, 방 진입·메시지 읽기·전송이 구현돼 있다. 범위는 `AGENTS.md`의 「제품 범위」를 따른다. 사용자는 짧은 한국어 설명과 증거에 근거한 상태 보고를 선호한다.
 
+## 2026-11-26 한 번 연 방은 바로 (사양 7.33)
+
+- **동작:** `saveCachedRoom`·`readCachedRoom`(`resume.mjs`, 세션 저장소 `rooms`), `RoomModel.open(chat, ready, kept)`와 `state.kept`(그동안 캡처·보내기 멈춤), 패널 `openChat`이 기억을 먼저 읽고 방이 바뀔 때 저장한다.
+- **확인:** 단위 시험과 웹 미리보기. 실제 Aside에서는 아직 보지 않았다.
+
 ## 2026-11-26 패널을 열면 목록이 바로 (사양 7.32)
 
 - **동작:** `saveCachedList`·`readCachedList`(`resume.mjs`, 세션 저장소 `list`), 모델 `showCached`(연결 중에도 유지, 첫 읽기가 바꿈), 패널은 열 때 먼저 보여 주고 연결 중 누른 방은 연결 뒤 연다.

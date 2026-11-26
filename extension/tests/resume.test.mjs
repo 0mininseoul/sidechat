@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetLastRoom, readCachedList, readLastRoom, readLive, readTab, resume, saveCachedList, saveDraft, saveLastRoom, saveLive, saveTab } from '../src/resume.mjs';
+import { forgetLastRoom, readCachedList, readCachedRoom, readLastRoom, readLive, readTab, resume, saveCachedList, saveCachedRoom, saveDraft, saveLastRoom, saveLive, saveTab } from '../src/resume.mjs';
 
 function localFixture() {
   const stored = new Map();
@@ -153,4 +153,18 @@ test('the last list is kept in session storage, at most 300 rooms, and read back
   assert.equal(kept.rowCount, 320);
   await session.set({ list: { tab: 'chats', chats: 'broken' } });
   assert.equal(await readCachedList(session), null);
+});
+
+test('recent rooms are kept, six at most, sixty messages each, with only small photos', async () => {
+  const session = sessionFixture();
+  const big = 'data:image/jpeg;base64,' + 'A'.repeat(200_000);
+  const small = 'data:image/jpeg;base64,AA==';
+  for (let n = 0; n < 7; n++) {
+    const messages = Array.from({ length: 70 }, (_, i) => ({ kind: i === 69 ? 'photo' : 'text', text: `글 ${i}`, imageId: i === 69 ? 'p' : i === 68 ? 'q' : null }));
+    await saveCachedRoom(session, `room:${n}`, { messages, images: { p: { status: 'ready', url: small }, q: { status: 'ready', url: big } }, dates: {}, replies: {} }, n);
+  }
+  assert.equal(await readCachedRoom(session, 'room:0'), null, 'the oldest of seven goes');
+  const kept = await readCachedRoom(session, 'room:6');
+  assert.equal(kept.messages.length, 60);
+  assert.ok(kept.images.p && !kept.images.q, 'a large photo is left to be captured again');
 });

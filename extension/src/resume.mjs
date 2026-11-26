@@ -60,6 +60,43 @@ export async function readCachedList(session) {
   } catch { return null; }
 }
 
+// Rooms opened lately, so a room opened again shows what it showed at once while KakaoTalk opens it (2026-11-26 user
+// request): the last 60 messages of the 6 latest rooms, with the dates and quotes read and photos up to 600 KB a room.
+// Session storage holds them in memory only and keeps 10 MB for the extension.
+const ROOMS_KEY = 'rooms';
+const KEPT_ROOM_COUNT = 6;
+const KEPT_MESSAGES = 60;
+const KEPT_PHOTO_BYTES = 150_000;
+const KEPT_ROOM_PHOTO_BYTES = 600_000;
+
+export async function saveCachedRoom(session, key, { messages, images = {}, dates = {}, replies = {} }, at = Date.now()) {
+  try {
+    const kept = messages.slice(-KEPT_MESSAGES);
+    const ids = new Set(kept.flatMap(m => [m.imageId, m.itemId, m.replyId, ...(m.images ?? []).map(i => i.imageId)]).filter(Boolean));
+    const pick = map => Object.fromEntries(Object.entries(map).filter(([id, entry]) => ids.has(id) && entry?.status === 'ready'));
+    let room = 0;
+    const photos = {};
+    // The newest photos first, while they fit.
+    for (const [id, entry] of Object.entries(pick(images)).reverse()) {
+      const size = entry.url?.length ?? 0;
+      if (size > KEPT_PHOTO_BYTES || room + size > KEPT_ROOM_PHOTO_BYTES) continue;
+      photos[id] = entry;
+      room += size;
+    }
+    const rooms = { ...((await session.get(ROOMS_KEY))[ROOMS_KEY] ?? {}), [key]: { at, messages: kept, images: photos, dates: pick(dates), replies: pick(replies) } };
+    const latest = Object.entries(rooms).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_ROOM_COUNT);
+    await session.set({ [ROOMS_KEY]: Object.fromEntries(latest) });
+  } catch { /* The room only waits for KakaoTalk next time. */ }
+}
+
+export async function readCachedRoom(session, key) {
+  try {
+    const kept = (await session.get(ROOMS_KEY))[ROOMS_KEY]?.[key];
+    if (!kept || !Array.isArray(kept.messages) || !kept.messages.length) return null;
+    return { messages: kept.messages, images: kept.images ?? {}, dates: kept.dates ?? {}, replies: kept.replies ?? {} };
+  } catch { return null; }
+}
+
 export async function forgetLastRoom(session) {
   try { await session.remove([ROOM_KEY, DRAFT_KEY]); } catch { /* It is gone with the browser session anyway. */ }
 }
