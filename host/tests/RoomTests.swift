@@ -5,8 +5,9 @@ import CoreGraphics
 enum RoomTests {
     static let window = CGRect(x: 1000, y: 40, width: 380, height: 760)
     static func n(_ role: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, value: String? = nil, description: Bool = false, pressable: Bool = false, links: [String] = [],
-                  nested: Bool = false) -> RoomNode {
-        RoomNode(role: role, frame: CGRect(x: window.minX + x, y: y, width: w, height: h), value: value, hasDescription: description, pressable: pressable, links: links, nested: nested)
+                  nested: Bool = false, label: String? = nil) -> RoomNode {
+        RoomNode(role: role, frame: CGRect(x: window.minX + x, y: y, width: w, height: h), value: value, hasDescription: description || label != nil, pressable: pressable, links: links,
+                 nested: nested, label: label)
     }
     static func other(name: String?, text: String, time: String?) -> RoomRow {
         var cells: [RoomNode] = []
@@ -205,6 +206,22 @@ enum RoomTests {
         ParserTests.check(openedWindow(added: ["제목 없음", "또 제목 없음"], named: { _ in false }) == .wait, "new windows still without a name are waited for")
         ParserTests.check(openedWindow(added: [String](), named: { _ in true }) == .wait, "no new window yet is waited for")
         ParserTests.check(openedWindow(added: ["방", "방"], named: { $0 == "방" }) == .ambiguous, "two new windows with the room's name are refused")
+
+        // KakaoTalk 26.10 (measured 2026-11-26): messages are a text area without a bubble image, others' starting 60pt
+        // from the window's left edge; a date divider is a button that names the date in its description.
+        let date26 = RoomRow(cells: [n("AXButton", 103, 7000, 174, 28, label: "2026년 11월 25일 수요일")])
+        let first26 = RoomRow(cells: [n("AXButton", 10, 7040, 36, 36, description: true), n("AXStaticText", 55, 7039, 21, 18, value: "합성"),
+                                      n("AXTextArea", 60, 7074, 55, 14, value: "첫 글")])
+        let next26 = RoomRow(cells: [n("AXTextArea", 60, 7108, 70, 16, value: "이어서")])
+        let long26 = RoomRow(cells: [n("AXTextArea", 60, 7140, 260, 16, value: "가운데까지 오는 긴 글")])
+        let mine26 = RoomRow(cells: [n("AXTextArea", 314, 7180, 48, 16, value: "내 글"), n("AXStaticText", 255, 7174, 50, 30, value: "오후 4:00")])
+        let notice26 = RoomRow(cells: [n("AXTextArea", 124, 7220, 132, 15, value: "합성님이 나갔습니다.")])
+        let read26 = parseRoom([date26, first26, next26, long26, mine26, notice26], window: window)
+        ParserTests.check(read26.map(\.kind) == ["date", "text", "text", "text", "text", "system"], "26.10 rows: a date, messages without bubbles, a centred notice")
+        ParserTests.check(read26[0].text == "2026년 11월 25일 수요일" && read26[0].imageNodes.isEmpty, "the date comes from the divider's description, with nothing to capture")
+        ParserTests.check(read26[2].sender == "합성" && read26[3].sender == "합성" && read26[4].mine, "a message in the others' column stays theirs, however wide")
+        let undated = parseRoom([RoomRow(cells: [n("AXButton", 100, 60, 175, 28)])], window: window)
+        ParserTests.check(undated.first?.kind == "date" && undated.first?.text == nil, "a divider without a description is still read from a capture")
 
         // With 24-hour time KakaoTalk shows "14:05", and "1 14:05" while one person has yet to read (2026-11-06 user request).
         let day = parseRoom([other(name: "합성 친구", text: "오후 두 시", time: "14:05"), other(name: nil, text: "아침", time: "9:05"),

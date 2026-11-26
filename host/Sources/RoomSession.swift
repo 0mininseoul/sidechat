@@ -348,7 +348,7 @@ final class RoomSession {
         return (RoomNode(role: values.role, frame: values.frame,
                          value: [kAXStaticTextRole, kAXTextAreaRole].contains(values.role) ? values.value : nil,
                          hasDescription: !(values.description ?? "").isEmpty, pressable: pressable, links: links,
-                         nested: nested), values.children)
+                         nested: nested, label: values.role == kAXButtonRole ? values.description : nil), values.children)
     }
 
     // A channel's carousel keeps its cards in a scroll area of about 45 parts. Reading them all took minutes in a window

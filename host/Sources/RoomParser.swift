@@ -11,6 +11,8 @@ struct RoomNode {
     let links: [String]
     // Inside a scroll area of the row, such as a channel's carousel (spec 7.27).
     var nested = false
+    // A button's description; KakaoTalk 26.10 names a date divider's date there (spec 7.34).
+    var label: String? = nil
 }
 
 struct RoomRow { let cells: [RoomNode] }
@@ -112,13 +114,20 @@ func parseRoom(_ rows: [RoomRow], window: CGRect) -> [RoomMessage] {
     for (rowIndex, row) in rows.enumerated() {
         let cells = row.cells
         guard !cells.isEmpty else { continue }
-        if cells.count == 1, cells[0].role == "AXButton", !cells[0].hasDescription, !cells[0].pressable, cells[0].frame.height <= 40 {
-            messages.append(RoomMessage(kind: "date", mine: false, sender: nil, time: nil, text: nil, unreadCount: nil, imageNodes: [0],
-                                        imageFrames: [cells[0].frame], width: nil, height: nil, urls: [], rowIndex: rowIndex))
+        // A date divider: one button that does nothing, wider than a profile picture. KakaoTalk 26.10 names its date in
+        // the description (2026-11-26); 26.9 drew it only, so it is then read from a capture.
+        if cells.count == 1, cells[0].role == "AXButton", !cells[0].pressable, cells[0].frame.height <= 40, cells[0].frame.width >= 100 {
+            let named = cells[0].label.flatMap(dateLabel)
+            // A divider that names its date needs no capture, so it carries no item to capture.
+            messages.append(RoomMessage(kind: "date", mine: false, sender: nil, time: nil, text: named, unreadCount: nil, imageNodes: named == nil ? [0] : [],
+                                        imageFrames: named == nil ? [cells[0].frame] : [], width: nil, height: nil, urls: [], rowIndex: rowIndex))
             continue
         }
-        // KakaoTalk's notices (someone joined or left, the read marker) are one text area with no bubble, name or time.
-        if cells.count == 1, cells[0].role == "AXTextArea", let notice = cells[0].value?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty {
+        // KakaoTalk's notices (someone joined or left, the read marker) are one text area with no bubble, name or time,
+        // in the middle of the window. KakaoTalk 26.10 draws messages without bubbles too, so a lone text area that
+        // starts in the others' message column, 60pt from the left (2026-11-26), or sits off the middle is a message.
+        if cells.count == 1, cells[0].role == "AXTextArea", let notice = cells[0].value?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty,
+           abs(cells[0].frame.midX - window.midX) <= 8, cells[0].frame.minX - window.minX > 72 {
             let marker = notice.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == readMarkerText
             messages.append(RoomMessage(kind: "system", mine: false, sender: nil, time: nil, text: marker ? readMarkerText : String(notice.prefix(10_000)), unreadCount: nil,
                                         imageNodes: [], imageFrames: [], width: nil, height: nil, urls: [], rowIndex: rowIndex))
