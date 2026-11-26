@@ -861,3 +861,33 @@ test('with an older host the tab cannot change and nothing is sent about it', as
   assert.equal(port.sent.length, sent);
   model.dispose();
 });
+
+test('the last list shows at once when the panel opens again, and the first read replaces it quietly', async () => {
+  const { model, port, timers } = setup();
+  model.setSource('kakao-visible');
+  const kept = [{ id: 'visible-old-0', title: '지난 목록', preview: '지난 미리보기', time: null, unreadCount: 0, isSelf: false }];
+  model.showCached({ tab: 'chats', chats: kept, rowCount: 40 });
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['지난 목록']);
+  assert.equal(model.state.listOrigin, 'cache');
+  assert.equal(model.state.rowCount, 40);
+  const connecting = model.connect();
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['지난 목록'], 'connecting keeps the last list on screen');
+  port.receive(hello('sidechat-1'));
+  await connecting;
+  timers.fire();
+  port.receive(list('sidechat-2'));
+  await settle();
+  assert.deepEqual(model.state.chats.map(chat => chat.title), ['합성 테스트']);
+  assert.equal(model.state.listOrigin, 'host');
+  model.dispose();
+});
+
+test('a kept list for the other tab, or one kept when a list already shows, is not shown', () => {
+  const { model } = setup();
+  model.setSource('kakao-visible');
+  model.showCached({ tab: 'openChats', chats: [{ id: 'visible-old-0', title: '오픈', preview: '', time: null, unreadCount: 0, isSelf: false }], rowCount: 1 });
+  assert.deepEqual(model.state.chats, []);
+  model.showCached({ tab: 'chats', chats: 'not a list', rowCount: 1 });
+  assert.deepEqual(model.state.chats, []);
+  model.dispose();
+});

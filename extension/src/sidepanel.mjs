@@ -11,7 +11,7 @@ import { renderTerminal } from './terminal-view.mjs';
 import { otherTheme, readTheme, saveTheme, themeLabel } from './theme.mjs';
 import { reportUsage } from './usage.mjs';
 import { askForPicture, backdropPlacement, panelOrigin, readSavedPicture, savePicture } from './backdrop.mjs';
-import { forgetLastRoom, readLive, readTab, resume, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
+import { forgetLastRoom, readCachedList, readLive, readTab, resume, saveCachedList, saveDraft, saveLastRoom, saveLive, saveTab } from './resume.mjs';
 import { titleRows } from './chat-index.mjs';
 
 const $ = id => document.getElementById(id);
@@ -147,7 +147,8 @@ function renderListView(state) {
   $('refresh').disabled = state.loading || (visible && !connected);
   showError($('list-error'), state.error, { actions: true });
   $('list-caption').textContent = !visible ? '직접 만든 예시' : syncing ? `${count(state.chats.length)}개 읽는 중` : state.synced ? '전체 목록' : '카카오톡 목록';
-  const found = renderList($('rows'), state.chats, { query, limit: listLimit, onOpen: openChat });
+  // A room picked from the kept list while the panel connects opens once the connection is made.
+  const found = renderList($('rows'), state.chats, { query, limit: listLimit, onOpen: chat => openChat(chat, state.connection === 'connecting' ? connecting : undefined) });
   $('list-more').hidden = !(syncing && !query && found > 0);
   // A list too short to scroll asks for the next page itself, after this render.
   const body = $('list-body');
@@ -389,6 +390,16 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { room.dispose(); model.dispose(); }, { once: true });
 model.subscribe(state => { renderListView(state); if ($('panel').classList.contains('is-room')) renderRoom(room.state); });
+// The list read from KakaoTalk is kept for the next panel, which shows it at once (2026-11-26 user request); it is
+// written again only when it changed.
+let keptList = null;
+model.subscribe(state => {
+  if (state.source !== 'kakao-visible' || state.listOrigin !== 'host' || !state.chats.length) return;
+  const list = JSON.stringify([state.tab, state.rowCount, state.chats.slice(0, 300)]);
+  if (list === keptList) return;
+  keptList = list;
+  void saveCachedList(session, { tab: state.tab, chats: state.chats, rowCount: state.rowCount });
+});
 room.subscribe(renderRoom);
 let keptDraft = null;
 room.subscribe(state => {
@@ -398,10 +409,14 @@ room.subscribe(state => {
 });
 applyTheme();
 renderListView(model.state);
+let connecting;
 if (!isPreview && readLive(localStorage)) {
+  // The list the last panel showed comes first, so the panel is ready at once; only a browser's first panel waits.
+  const kept = await readCachedList(session);
+  if (kept) model.showCached(kept);
   void resume({
     session,
-    connect: () => model.connect(),
+    connect: () => (connecting = model.connect()),
     reopen: async (chat, connected) => {
       await openChat(chat, connected);
       return model.state.error === 'HOST_BUSY' ? { status: 'error', error: 'HOST_BUSY' } : room.state;

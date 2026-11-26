@@ -54,6 +54,15 @@ export class SidechatModel {
     });
   }
 
+  // The list the last panel showed, shown at once while this one connects; the first read replaces it.
+  showCached({ tab, chats, rowCount }) {
+    if (this.#disposed || this.#state.source !== 'kakao-visible' || tab !== this.#state.tab || !Array.isArray(chats) || !chats.length || this.#state.chats.length) return;
+    const rooms = chats.filter(chat => chat && typeof chat.id === 'string' && typeof chat.title === 'string');
+    if (!rooms.length) return;
+    Object.assign(this.#state, { chats: rooms, rowCount: Number.isInteger(rowCount) ? rowCount : null, listOrigin: 'cache', selectedId: rooms[0].id });
+    this.#emit();
+  }
+
   get state() { return { ...this.#state, chats: this.#state.chats.map(chat => ({ ...chat })), capabilities: [...this.#state.capabilities] }; }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit() { if (!this.#disposed) for (const listener of this.#listeners) listener(this.state); }
@@ -137,7 +146,10 @@ export class SidechatModel {
   async connect() {
     if (this.#disposed || this.#state.connection === 'connecting' || this.#state.connection === 'connected') return;
     const generation = ++this.#generation;
+    const kept = this.#state.listOrigin === 'cache' ? { chats: this.#state.chats, rowCount: this.#state.rowCount, selectedId: this.#state.selectedId } : null;
     this.#clear();
+    // A list kept from the last panel stays on screen until the first read replaces it.
+    if (kept) Object.assign(this.#state, kept, { listOrigin: 'cache' });
     this.#state.lists = null;
     this.#state.connection = 'connecting';
     this.#state.loading = true;

@@ -6,6 +6,8 @@ const LIVE_KEY = 'sidechat.live';
 const TAB_KEY = 'sidechat.tab';
 const ROOM_KEY = 'room';
 const DRAFT_KEY = 'draft';
+const LIST_KEY = 'list';
+const KEPT_ROOMS = 300;
 
 export function readLive(storage) {
   try { return storage.getItem(LIVE_KEY) !== '0'; } catch { return false; }
@@ -42,6 +44,20 @@ export async function saveLastRoom(session, { id, title, preview, time, isSelf }
 // run (measured 2026-11-01), so it is kept as it changes.
 export async function saveDraft(session, draft) {
   try { await session.set({ [DRAFT_KEY]: draft }); } catch { /* The text only stays in the panel. */ }
+}
+
+// The list last shown, so a panel opened again shows it at once while the first read is under way (2026-11-26 user
+// request). Like the last room it is conversation data and stays in session storage, in memory only.
+export async function saveCachedList(session, { tab, chats, rowCount }) {
+  try { await session.set({ [LIST_KEY]: { tab, chats: chats.slice(0, KEPT_ROOMS), rowCount: rowCount ?? null } }); } catch { /* The next panel only waits for its first read. */ }
+}
+
+export async function readCachedList(session) {
+  try {
+    const kept = (await session.get(LIST_KEY))[LIST_KEY];
+    if (!kept || !Array.isArray(kept.chats) || typeof kept.tab !== 'string') return null;
+    return kept;
+  } catch { return null; }
 }
 
 export async function forgetLastRoom(session) {

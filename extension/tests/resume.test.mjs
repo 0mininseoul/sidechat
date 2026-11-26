@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetLastRoom, readLastRoom, readLive, readTab, resume, saveDraft, saveLastRoom, saveLive, saveTab } from '../src/resume.mjs';
+import { forgetLastRoom, readCachedList, readLastRoom, readLive, readTab, resume, saveCachedList, saveDraft, saveLastRoom, saveLive, saveTab } from '../src/resume.mjs';
 
 function localFixture() {
   const stored = new Map();
@@ -141,4 +141,16 @@ test('the chosen list is the chats list unless open chats was picked', () => {
   const blocked = () => { throw new Error('blocked'); };
   assert.equal(readTab({ getItem: blocked }), 'chats');
   assert.doesNotThrow(() => saveTab({ setItem: blocked }, 'openChats'));
+});
+
+test('the last list is kept in session storage, at most 300 rooms, and read back only when whole', async () => {
+  const session = sessionFixture();
+  const chats = Array.from({ length: 320 }, (_, index) => ({ id: `visible-s-${index}`, title: `합성 ${index}`, preview: '', time: null, unreadCount: 0, isSelf: false }));
+  await saveCachedList(session, { tab: 'chats', chats, rowCount: 320 });
+  const kept = await readCachedList(session);
+  assert.equal(kept.tab, 'chats');
+  assert.equal(kept.chats.length, 300);
+  assert.equal(kept.rowCount, 320);
+  await session.set({ list: { tab: 'chats', chats: 'broken' } });
+  assert.equal(await readCachedList(session), null);
 });
