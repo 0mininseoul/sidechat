@@ -80,6 +80,15 @@ import Darwin
         check(selfChat.isSelf, "exact self image badge")
         let otherBadge = try parseStructuralVisibleRows([structural([ChatNode(role: "AXImage", label: "badge me extra"), text("", "합성"), ChatNode(role: "AXImage", label: "decorative")])], sessionID: "s")[0]
         check(!otherBadge.isSelf && otherBadge.title == "합성", "other images ignored semantically")
+        // KakaoTalk 26.10 drops the badge and names the row "나와의 채팅, <name>"; the room window keeps "<name>".
+        let named = try parseStructuralVisibleRows([structural([text("", "나와의 채팅, 합성 이름"), text("", "오후 2:30")])], sessionID: "s")[0]
+        check(named.isSelf && named.title == "합성 이름" && named.time == "오후 2:30", "26.10 self prefix marks self and leaves the window name")
+        let namedGroup = try parseStructuralVisibleRows([structural([text("", "나와의 채팅, 합성"), text("", "3"), text("", "오후 2:30")])], sessionID: "s")[0]
+        check(!namedGroup.isSelf && namedGroup.title == "나와의 채팅, 합성", "a room with members is never the self chat")
+        let bare = try parseStructuralVisibleRows([structural([text("", "나와의 채팅, ")])], sessionID: "s")[0]
+        check(!bare.isSelf && bare.title == "나와의 채팅, ", "prefix without a name stays literal")
+        let unmarked = try parseStructuralVisibleRows([structural([text("", "나와의 채팅 합성")])], sessionID: "s")[0]
+        check(!unmarked.isSelf && unmarked.title == "나와의 채팅 합성", "prefix needs its comma")
         let openChat = try parseStructuralVisibleRows([structural([text("", "합성 열린방"), ChatNode(role: "AXImage", label: "badge warehouse room"), text("", "17"), text("", "10월 27일")])], sessionID: "s")[0]
         check(openChat.title == "합성 열린방" && openChat.time == "10월 27일" && openChat.unreadCount == nil, "marked participant count excluded from unread")
         let groupChat = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "17"), text("", "오후 2:30")], after: [ChatNode(role: "AXImage", label: "decoration"), text("", "4")])], sessionID: "s")[0]

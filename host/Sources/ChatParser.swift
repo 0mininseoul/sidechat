@@ -224,7 +224,10 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
         guard selfBadges <= 1, (1...3).contains(before.count), after.count <= 1,
               let rawTitle = before.first, !rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               rawTitle.rangeOfCharacter(from: .newlines) == nil else { throw HostError.structure }
-        let title = cappedUTF16(rawTitle, limit: 500)
+        // KakaoTalk 26.10 has no badge and names the self chat "나와의 채팅, <name>" (its window keeps "<name>").
+        // A room with a member count is never the self chat, so such a row keeps its name as it is.
+        let selfName = selfChatName(rawTitle, members: before.count == 3)
+        let title = cappedUTF16(selfName ?? rawTitle, limit: 500)
         guard !title.isEmpty else { throw HostError.structure }
         let time: String?
         if before.count == 1 { time = nil }
@@ -242,8 +245,16 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
             else { guard exactDigits(rawUnread), let count = Int(rawUnread) else { throw HostError.structure }; unread = count }
         } else { unread = nil }
         return Chat(id: "visible-\(sessionID)-\(index)", title: title, preview: preview,
-                    time: time, unreadCount: unread, isSelf: selfBadges == 1)
+                    time: time, unreadCount: unread, isSelf: selfBadges == 1 || selfName != nil)
     }
+}
+
+let selfChatPrefix = "나와의 채팅, "
+
+func selfChatName(_ title: String, members: Bool) -> String? {
+    guard !members, title.hasPrefix(selfChatPrefix) else { return nil }
+    let name = String(title.dropFirst(selfChatPrefix.count))
+    return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
 }
 
 // JavaScript clients count UTF-16 code units. Keep whole grapheme clusters while
