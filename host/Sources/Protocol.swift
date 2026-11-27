@@ -74,6 +74,7 @@ struct HostError: Error {
     static let captureTimeout = HostError(code: "CAPTURE_TIMEOUT", message: "The window capture did not finish in time.")
     static let captureOffScreen = HostError(code: "CAPTURE_OFF_SCREEN", message: "The element is not wholly inside the room window's view.")
     static let captureMinimized = HostError(code: "CAPTURE_MINIMIZED", message: "The room window is minimized.")
+    static let captureHidden = HostError(code: "CAPTURE_HIDDEN", message: "The room window is not drawn on any screen now, so its capture is empty.")
     static let imageUnavailable = HostError(code: "IMAGE_UNAVAILABLE", message: "The image is not available in this room.")
     static let linkBlocked = HostError(code: "LINK_BLOCKED", message: "The link address is not allowed.")
     static let linkSkipped = HostError(code: "LINK_SKIPPED", message: "The link looks single-use and was not fetched.")

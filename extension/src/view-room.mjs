@@ -66,6 +66,7 @@ const PHOTO_ERRORS = {
   CAPTURE_NO_WINDOW: '카카오톡 방 창을 찾지 못해 사진을 불러오지 못했어요.',
   CAPTURE_OFF_SCREEN: '카카오톡 방 창에 사진이 다 보이지 않아 불러오지 못했어요.',
   CAPTURE_MINIMIZED: '카카오톡 방 창이 최소화돼 있어 사진을 불러오지 못했어요.',
+  CAPTURE_HIDDEN: '카카오톡 방 창이 지금 화면에 없어 사진을 불러오지 못했어요.',
   IMAGE_UNAVAILABLE: '이 사진은 카카오톡에서 볼 수 있어요.',
   ROOM_UNAVAILABLE: '방 창이 닫혀 사진을 불러오지 못했어요.',
 };

@@ -138,7 +138,11 @@ func captureWindow(pid: pid_t, frame: CGRect, number: CGWindowID? = nil) throws 
             let candidates = content.windows.map { WindowCandidate(pid: $0.owningApplication?.processID ?? 0, frame: $0.frame, onScreen: $0.isOnScreen, number: $0.windowID) }
             guard let index = matchingWindow(candidates, pid: pid, frame: frame, number: number) else { throw HostError.captureNoWindow }
             let window = content.windows[index]
-            let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            // The window's own scale: a window on a 1x display drawn into a 2x picture lands in the wrong place.
+            let scale: CGFloat
+            if #available(macOS 14.0, *), filter.pointPixelScale > 0 { scale = CGFloat(filter.pointPixelScale) }
+            else { scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2 }
             let configuration = SCStreamConfiguration()
             configuration.width = Int(frame.width * scale)
             configuration.height = Int(frame.height * scale)
@@ -146,7 +150,7 @@ func captureWindow(pid: pid_t, frame: CGRect, number: CGWindowID? = nil) throws 
             // A window with a child (a channel room's menu panel) is otherwise captured together with it, scaled down
             // to fit, so every frame lands in the wrong place (2026-11-27: 0.54×, 176 pt to the right).
             if #available(macOS 14.2, *) { configuration.includeChildWindows = false }
-            let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             box.set(.success((image, scale)))
         } catch {
             box.set(.failure(error as? HostError ?? .captureFailed))
@@ -155,6 +159,20 @@ func captureWindow(pid: pid_t, frame: CGRect, number: CGWindowID? = nil) throws 
     }
     guard done.wait(timeout: .now() + 3) == .success, let result = box.get() else { throw HostError.captureTimeout }
     return try result.get()
+}
+
+// A window that is not drawn on any screen now (another Space, a display showing something else) captures as empty:
+// almost every pixel clear (2026-11-27: a channel card came out white). Such a picture is never sent as a photo.
+func looksEmpty(_ image: CGImage) -> Bool {
+    let width = image.width, height = image.height
+    guard width > 0, height > 0 else { return true }
+    var data = [UInt8](repeating: 0, count: width * height * 4)
+    guard let context = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    var clear = 0, total = 0
+    for index in stride(from: 3, to: data.count, by: 4 * 5) { total += 1; if data[index] < 8 { clear += 1 } }
+    return clear * 100 >= total * 98
 }
 
 // KakaoTalk's date pill shows a small calendar icon that text recognition reads as a stray character;

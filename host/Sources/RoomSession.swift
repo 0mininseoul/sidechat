@@ -178,7 +178,9 @@ final class RoomSession {
         }
         let take = { () throws -> CGImage in
             let (capture, scale) = try captureWindow(pid: application.processIdentifier, frame: windowFrame, number: windowNumber(window))
-            return try crop(capture: capture, scale: scale, window: windowFrame, element: shot, inset: inset)
+            let part = try crop(capture: capture, scale: scale, window: windowFrame, element: shot, inset: inset)
+            guard !looksEmpty(part) else { throw HostError.captureHidden }
+            return part
         }
         guard scrolled else { return try take() }
         return try settledCapture(attempts: 4, take: take, same: { similarShots(shotSample($0), shotSample($1)) },

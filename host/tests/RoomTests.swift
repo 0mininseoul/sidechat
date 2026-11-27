@@ -299,6 +299,18 @@ enum RoomTests {
         check(!safeToPressReturn(focusedRole: "AXTextArea", inListWindow: false), "Return refused on a room input")
         check(!safeToPressReturn(focusedRole: "AXSearchField", inListWindow: true), "Return refused on the search field")
         check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
+        // A window not drawn on any screen captures as clear pixels (2026-11-27); a white card or a mostly clear one with
+        // something drawn is still a picture.
+        func picture(_ fill: CGColor?, mark: CGRect? = nil) -> CGImage {
+            let context = CGContext(data: nil, width: 100, height: 50, bitsPerComponent: 8, bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            if let fill { context.setFillColor(fill); context.fill(CGRect(x: 0, y: 0, width: 100, height: 50)) }
+            if let mark { context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1)); context.fill(mark) }
+            return context.makeImage()!
+        }
+        check(looksEmpty(picture(nil)), "a clear capture is empty")
+        check(!looksEmpty(picture(CGColor(red: 1, green: 1, blue: 1, alpha: 1))), "a white card is a picture")
+        check(!looksEmpty(picture(nil, mark: CGRect(x: 0, y: 0, width: 40, height: 50))), "a partly drawn capture is a picture")
         // A channel room's bar across the top of the messages (measured 2026-11-27: two buttons 181×42 from 1 pt above).
         let area = CGRect(x: 0, y: 88, width: 380, height: 876)
         let clear = uncoveredViewport(area, covers: [CGRect(x: 10, y: 87, width: 181, height: 42), CGRect(x: 189, y: 87, width: 181, height: 42),
