@@ -93,6 +93,18 @@ import Darwin
         check(openChat.title == "합성 열린방" && openChat.time == "10월 27일" && openChat.unreadCount == nil, "marked participant count excluded from unread")
         let groupChat = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "17"), text("", "오후 2:30")], after: [ChatNode(role: "AXImage", label: "decoration"), text("", "4")])], sessionID: "s")[0]
         check(groupChat.title == "합성 그룹" && groupChat.time == "오후 2:30" && groupChat.unreadCount == 4, "observed numeric auxiliary field discarded without assigning meaning")
+        // KakaoTalk 26.10 (2026-11-27): "N명", a setting after the time, and "안읽음 N".
+        let group26 = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "9명"), text("", "오후 2:30")], after: [text("", "안읽음 3")])], sessionID: "s")[0]
+        check(group26.title == "합성 그룹" && group26.time == "오후 2:30" && group26.unreadCount == 3 && !group26.isSelf, "26.10 group row with member count and unread")
+        let muted26 = try parseStructuralVisibleRows([structural([text("", "합성"), text("", "오전 10:05, 알림 끄기")])], sessionID: "s")[0]
+        check(muted26.time == "오전 10:05" && muted26.unreadCount == nil, "a setting after the time is left out of the time")
+        let locked26 = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "120명"), text("", "11월 18일, 입력창 잠금")], after: [text("", "안읽음 99+")])], sessionID: "s")[0]
+        check(locked26.time == "11월 18일" && locked26.unreadCount == nil, "a date with a setting, and a capped 26.10 unread count")
+        check(listUnread("안읽음 12") == .some(12) && listUnread("7") == .some(7) && listUnread("99+") == .some(nil) && listUnread("안읽음") == nil && listUnread("새 메시지") == nil, "unread forms")
+        check(listMemberCount("17") && listMemberCount("3명") && !listMemberCount("명") && !listMemberCount("세명"), "member count forms")
+        check(listTime("오후 2:30, 알림 끄기") == "오후 2:30" && listTime("어제") == "어제" && listTime("합성, 알림 끄기") == nil && listTime("합성") == nil, "time forms")
+        structuralRejected(structural([text("", "합성"), text("", "합성 이름, 오후 2:30")]), "a title-like text with a comma is not a time")
+        structuralRejected(structural([text("", "합성"), text("", "오후 2:30")], after: [text("", "안읽음 셋")]), "an unread word without a number is not a count")
         let emptyPreview = try parseStructuralVisibleRows([structural([text("", "합성")], preview: ChatNode(role: "AXScrollArea"))], sessionID: "s")[0]
         check(emptyPreview.preview == nil, "explicit empty preview container stays unknown")
         let blankPreview = try parseStructuralVisibleRows([structural([text("", "합성")], preview: ChatNode(role: "AXScrollArea", children: [ChatNode(role: "AXTextArea", value: "")]))], sessionID: "s")[0]

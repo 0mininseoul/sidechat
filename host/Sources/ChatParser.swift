@@ -148,6 +148,29 @@ private func exactDigits(_ value: String) -> Bool {
     (1...9).contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) }
 }
 
+// KakaoTalk 26.10 writes a room's member count as "N명", puts what the room is set to after its time ("오후 3:00, 알림 끄기",
+// "…, 입력창 잠금"), and its unread count as "안읽음 N" (measured 2026-11-27). Without these, group rooms and rooms with
+// unread messages were left out of the list.
+func listMemberCount(_ value: String) -> Bool {
+    exactDigits(value) || (value.hasSuffix("명") && exactDigits(String(value.dropLast())))
+}
+
+func listTime(_ value: String) -> String? {
+    if structuralTime(value) { return value }
+    guard let comma = value.range(of: ", ") else { return nil }
+    let time = String(value[..<comma.lowerBound])
+    return structuralTime(time) ? time : nil
+}
+
+// nil inside: a count shown only as more than it says ("99+").
+func listUnread(_ value: String) -> Int?? {
+    var count = value
+    for label in ["안읽음 ", "안 읽음 "] where count.hasPrefix(label) { count = String(count.dropFirst(label.count)) }
+    if count == "99+" { return .some(nil) }
+    guard exactDigits(count), let number = Int(count) else { return nil }
+    return .some(number)
+}
+
 private func structuralTime(_ value: String) -> Bool {
     guard value.utf16.count <= 100 else { return false }
     func matches(_ pattern: String) -> Bool { value.range(of: "\\A(?:" + pattern + ")\\z", options: .regularExpression) != nil }
@@ -234,15 +257,16 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
         else {
             // Both ordinary group and open-chat rows expose this numeric slot.
             // Discard it without inferring participants, unread, or identity.
-            if before.count == 3 { guard exactDigits(before[1]) else { throw HostError.structure } }
+            if before.count == 3 { guard listMemberCount(before[1]) else { throw HostError.structure } }
             // A room nobody has written in yet has an empty time.
-            guard let last = before.last, last.isEmpty || structuralTime(last) else { throw HostError.structure }
-            time = last.isEmpty ? nil : last
+            guard let last = before.last else { throw HostError.structure }
+            if last.isEmpty { time = nil }
+            else { guard let shown = listTime(last) else { throw HostError.structure }; time = shown }
         }
         let unread: Int?
         if let rawUnread = after.first {
-            if rawUnread == "99+" { unread = nil }
-            else { guard exactDigits(rawUnread), let count = Int(rawUnread) else { throw HostError.structure }; unread = count }
+            guard let count = listUnread(rawUnread) else { throw HostError.structure }
+            unread = count
         } else { unread = nil }
         return Chat(id: "visible-\(sessionID)-\(index)", title: title, preview: preview,
                     time: time, unreadCount: unread, isSelf: selfBadges == 1 || selfName != nil)
