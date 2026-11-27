@@ -48,9 +48,21 @@ final class RoomSession {
             window = try guardian.run {
                 guard AXUIElementSetAttributeValue(row, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success else { throw HostError.roomUnavailable }
                 // Return opens the selected row only while KakaoTalk's focus is in the list, never on an input.
-                let focused = KakaoApp.copy(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
-                let focusedWindow = focused.flatMap { KakaoApp.copy($0, kAXWindowAttribute) }.map { $0 as! AXUIElement }
-                guard safeToPressReturn(focusedRole: focused.map(KakaoApp.role), inListWindow: focusedWindow.map { CFEqual($0, list) } ?? false) else { throw HostError.inputFocused }
+                func focus() -> (role: String?, inList: Bool) {
+                    let focused = KakaoApp.copy(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+                    let focusedWindow = focused.flatMap { KakaoApp.copy($0, kAXWindowAttribute) }.map { $0 as! AXUIElement }
+                    return (focused.map(KakaoApp.role), focusedWindow.map { CFEqual($0, list) } ?? false)
+                }
+                var now = focus()
+                if !safeToPressReturn(focusedRole: now.role, inListWindow: now.inList) {
+                    // The list's own search field (2026-11-27 user request): focus moves to the list, in the background,
+                    // while the user is in another app. An input in a room window still stops the open.
+                    guard mayMoveFocusToList(focusedRole: now.role, inListWindow: now.inList, kakaoFrontmost: KakaoApp.isFrontmost),
+                          let table = KakaoApp.copy(row, kAXParentAttribute), CFGetTypeID(table) == AXUIElementGetTypeID(),
+                          AXUIElementSetAttributeValue(table as! AXUIElement, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else { throw HostError.inputFocused }
+                    now = focus()
+                    guard safeToPressReturn(focusedRole: now.role, inListWindow: now.inList) else { throw HostError.inputFocused }
+                }
                 for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.postToPid(application.processIdentifier) }
                 for _ in 0..<20 {
                     Thread.sleep(forTimeInterval: 0.1)
@@ -107,10 +119,19 @@ final class RoomSession {
 
     private var dateTexts: [String: String] = [:]
 
+    // The part of the message area nothing else of the window lies over, such as a channel room's "채널 추가" bar across
+    // its top (2026-11-27: a card photo came out with the bar over it).
+    private func clearView(_ area: AXUIElement) -> CGRect? {
+        guard let viewport = KakaoApp.frame(area) else { return nil }
+        guard let window = KakaoApp.copy(area, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() else { return viewport }
+        let covers = KakaoApp.children(window as! AXUIElement).filter { !CFEqual($0, area) }.compactMap(KakaoApp.frame)
+        return uncoveredViewport(viewport, covers: covers)
+    }
+
     // Moves an element that is off screen to the middle of the viewport and says whether it moved anything.
     // AXScrollToVisible does not move KakaoTalk's table; only the scroll bar does.
     private func centre(_ element: AXUIElement, area: AXUIElement, table: AXUIElement) -> Bool {
-        guard let viewport = KakaoApp.frame(area), let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
+        guard let viewport = clearView(area), let frame = KakaoApp.frame(element), !viewport.contains(frame), let tableFrame = KakaoApp.frame(table),
               tableFrame.height > viewport.height, let bar = KakaoApp.copy(area, kAXVerticalScrollBarAttribute) else { return false }
         let value = centredScrollValue(element: frame, table: tableFrame, viewport: viewport)
         return AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber) == .success
@@ -118,7 +139,7 @@ final class RoomSession {
 
     private func bringIntoView(_ element: AXUIElement, area: AXUIElement, table: AXUIElement) -> (moved: Bool, shown: Bool) {
         scrollUntilShown(tries: 4, inView: {
-            guard let viewport = KakaoApp.frame(area), let frame = KakaoApp.frame(element) else { return nil }
+            guard let viewport = self.clearView(area), let frame = KakaoApp.frame(element) else { return nil }
             return viewport.contains(frame)
         }, centre: { self.centre(element, area: area, table: table) }, settle: {
             // KakaoTalk draws the new position over a few frames; wait until the element stops moving.
@@ -140,7 +161,7 @@ final class RoomSession {
         let (window, element) = try element(token: token, id: id)
         guard !KakaoApp.isGone(window) else { forget(token); throw HostError.roomUnavailable }
         guard (KakaoApp.copy(window, kAXMinimizedAttribute) as? Bool) != true else { throw HostError.captureMinimized }
-        guard let windowFrame = KakaoApp.frame(window), let (area, table) = messageTable(of: window), let viewport = KakaoApp.frame(area) else { throw HostError.captureFailed }
+        guard let windowFrame = KakaoApp.frame(window), let (area, table) = messageTable(of: window), let viewport = clearView(area) else { throw HostError.captureFailed }
         // The window the user is looking at stays where it is; something already on screen needs no scrolling.
         if let frame = KakaoApp.frame(element), !viewport.contains(frame), KakaoApp.isFrontmost { throw HostError.kakaoInUse }
         let (scrolled, shown) = bringIntoView(element, area: area, table: table)

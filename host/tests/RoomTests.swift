@@ -299,6 +299,17 @@ enum RoomTests {
         check(!safeToPressReturn(focusedRole: "AXTextArea", inListWindow: false), "Return refused on a room input")
         check(!safeToPressReturn(focusedRole: "AXSearchField", inListWindow: true), "Return refused on the search field")
         check(!safeToPressReturn(focusedRole: "AXRow", inListWindow: false), "Return refused outside the list window")
+        // A channel room's bar across the top of the messages (measured 2026-11-27: two buttons 181×42 from 1 pt above).
+        let area = CGRect(x: 0, y: 88, width: 380, height: 876)
+        let clear = uncoveredViewport(area, covers: [CGRect(x: 10, y: 87, width: 181, height: 42), CGRect(x: 189, y: 87, width: 181, height: 42),
+                                                     CGRect(x: 56, y: 95, width: 26, height: 26), CGRect(x: 14, y: 973, width: 367, height: 19), CGRect(x: 14, y: 38, width: 40, height: 40)])
+        check(clear == CGRect(x: 0, y: 129, width: 380, height: 835), "the bar's strip is not part of what can be captured")
+        check(uncoveredViewport(area, covers: [CGRect(x: 0, y: 900, width: 380, height: 64)]) == CGRect(x: 0, y: 88, width: 380, height: 812), "a bar on the bottom edge too")
+        check(uncoveredViewport(area, covers: [CGRect(x: 0, y: 400, width: 380, height: 40), CGRect(x: 0, y: 88, width: 380, height: 876)]) == area, "a part inside, or the whole area, is not a bar")
+        check(mayMoveFocusToList(focusedRole: "AXTextField", inListWindow: true, kakaoFrontmost: false), "focus leaves the list's search field while the user is elsewhere")
+        check(!mayMoveFocusToList(focusedRole: "AXTextField", inListWindow: true, kakaoFrontmost: true), "not while the user is in KakaoTalk")
+        check(!mayMoveFocusToList(focusedRole: "AXTextArea", inListWindow: false, kakaoFrontmost: false), "a room window's input keeps its focus")
+        check(!mayMoveFocusToList(focusedRole: nil, inListWindow: true, kakaoFrontmost: false), "no focus, no move")
 
         for shown in ["13:05", "PM 1:05", "오후 1:05:30", "1 13:05"] {
             let parsed = parseRoom([other(name: shown, text: "합성", time: nil)], window: window)

@@ -250,7 +250,7 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
         // KakaoTalk 26.10 has no badge and names the self chat "나와의 채팅, <name>" (its window keeps "<name>").
         // A room with a member count is never the self chat, so such a row keeps its name as it is.
         let selfName = selfChatName(rawTitle, members: before.count == 3)
-        let title = cappedUTF16(selfName ?? rawTitle, limit: 500)
+        let title = cappedUTF16(selfName ?? teamChatName(rawTitle) ?? rawTitle, limit: 500)
         guard !title.isEmpty else { throw HostError.structure }
         let time: String?
         if before.count == 1 { time = nil }
@@ -274,6 +274,14 @@ func parseStructuralVisibleRows(_ rows: [ChatNode], sessionID: String) throws ->
 }
 
 let selfChatPrefix = "나와의 채팅, "
+// KakaoTalk 26.10 also names a team chat "팀채팅, <name>" in the list (measured 2026-11-27); the panel shows the name only,
+// which is also what the room window is called.
+let teamChatPrefix = "팀채팅, "
+func teamChatName(_ title: String) -> String? {
+    guard title.hasPrefix(teamChatPrefix) else { return nil }
+    let name = String(title.dropFirst(teamChatPrefix.count))
+    return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
+}
 
 func selfChatName(_ title: String, members: Bool) -> String? {
     guard !members, title.hasPrefix(selfChatPrefix) else { return nil }

@@ -93,6 +93,12 @@ import Darwin
         check(openChat.title == "합성 열린방" && openChat.time == "10월 27일" && openChat.unreadCount == nil, "marked participant count excluded from unread")
         let groupChat = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "17"), text("", "오후 2:30")], after: [ChatNode(role: "AXImage", label: "decoration"), text("", "4")])], sessionID: "s")[0]
         check(groupChat.title == "합성 그룹" && groupChat.time == "오후 2:30" && groupChat.unreadCount == 4, "observed numeric auxiliary field discarded without assigning meaning")
+        let team = try parseStructuralVisibleRows([structural([text("", "팀채팅, 합성 팀"), text("", "5명"), text("", "오후 2:30")])], sessionID: "s")[0]
+        check(team.title == "합성 팀" && !team.isSelf, "a team chat shows its name without the prefix")
+        let bareTeam = try parseStructuralVisibleRows([structural([text("", "팀채팅, ")])], sessionID: "s")[0]
+        check(bareTeam.title == "팀채팅, ", "a bare team prefix stays as it is")
+        let teamWord = try parseStructuralVisibleRows([structural([text("", "팀채팅 합성")])], sessionID: "s")[0]
+        check(teamWord.title == "팀채팅 합성", "a name that only starts with the word keeps it")
         // KakaoTalk 26.10 (2026-11-27): "N명", a setting after the time, and "안읽음 N".
         let group26 = try parseStructuralVisibleRows([structural([text("", "합성 그룹"), text("", "9명"), text("", "오후 2:30")], after: [text("", "안읽음 3")])], sessionID: "s")[0]
         check(group26.title == "합성 그룹" && group26.time == "오후 2:30" && group26.unreadCount == 3 && !group26.isSelf, "26.10 group row with member count and unread")

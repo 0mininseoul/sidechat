@@ -21,6 +21,9 @@ function convert(chatId) {
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', unreadCount: 0, itemId: 'mock-item-2' },
     { ...base, kind: 'emoticon', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '반가워요! 잘 부탁해요', unreadCount: 0, itemId: 'mock-item-3' },
     { ...base, kind: 'file', mine: false, sender: '샘플 동료', time: '오후 2:41', text: '회의자료.pdf', unreadCount: 0 },
+    // A channel's card: its head picture as a photo, then its text with buttons (spec 7.27, 7.36).
+    { ...base, kind: 'photo', mine: false, sender: '샘플 채널', time: '오후 2:41', unreadCount: 0, imageId: 'mock-card-1', itemId: 'mock-card-1', width: 212, height: 107 },
+    { ...base, kind: 'text', mine: false, sender: '샘플 채널', time: '오후 2:41', text: '알림톡 도착\n예약 상품\n예약 매장  샘플 매장\n픽업 기간  2026/11/30까지\n픽업 기간에만 받을 수 있습니다.', unreadCount: 0, itemId: 'mock-card-2', buttons: true },
     { ...base, kind: 'text', mine: false, sender: '샘플 동료', time: '오후 2:41', text: `긴 공지 예시예요. ${'내용이 길면 카카오톡은 앞부분만 보여 줘요. '.repeat(8)}...`, unreadCount: 0, itemId: 'mock-item-4' },
     sample[2],
     // My photos in one minute: KakaoTalk shows the time only beside the last, and sizes each photo itself.

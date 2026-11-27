@@ -272,6 +272,56 @@ function content(message, room, handlers, tail = null) {
   return holder;
 }
 
+// A channel's card (알림톡 and the like) is drawn as one card: a head, its picture, its lines, and the button that opens
+// it in KakaoTalk, so it reads apart from a chat (2026-11-27 user request). The host sends the picture as a photo just
+// before the card's text, from the same channel at the same time.
+export const CARD_HEAD = '알림톡 도착';
+export function cardPhotoIndices(messages) {
+  const folded = new Set();
+  messages.forEach((message, index) => {
+    const before = messages[index - 1];
+    if (message.buttons && !message.mine && before?.kind === 'photo' && !before.mine && before.sender === message.sender && before.time === message.time) folded.add(index - 1);
+  });
+  return folded;
+}
+
+export function cardLines(text) {
+  const lines = (text ?? '').split('\n');
+  const head = lines[0]?.trim() === CARD_HEAD ? lines.shift().trim() : null;
+  // A label and its value come as one line split by two spaces (spec 7.29).
+  return { head, rows: lines.filter(line => line.trim()).map(line => {
+    const at = line.indexOf('  ');
+    return at > 0 && at <= 12 ? { label: line.slice(0, at), value: line.slice(at).trim() } : { text: line };
+  }) };
+}
+
+function channelCard(message, picture, room, handlers) {
+  const card = element('div', 'channel-card');
+  const { head, rows } = cardLines(message.text);
+  card.append(element('div', 'channel-head', head ?? '채널 메시지'));
+  if (picture) {
+    const shown = photo(picture, room, handlers, '사진');
+    shown.classList.add('channel-photo');
+    card.append(shown);
+  }
+  const body = element('div', 'channel-body');
+  for (const row of rows) {
+    if (row.label) {
+      const line = element('div', 'channel-field');
+      line.append(element('span', 'channel-label', row.label), linkedText('channel-value', row.value, handlers.onOpenLink));
+      body.append(line);
+    } else body.append(linkedText('channel-line', row.text, handlers.onOpenLink));
+  }
+  card.append(body);
+  if (message.itemId) {
+    const open = element('button', 'channel-open', '카카오톡에서 열기');
+    open.type = 'button';
+    open.addEventListener('click', () => handlers.onShow(message.itemId));
+    card.append(open);
+  }
+  return card;
+}
+
 // Only a send that went wrong is marked; one on its way looks sent (2026-11-18 user request).
 export const SENDING_TEXT = { unconfirmed: '전송을 확인하지 못했어요', failed: '보내지 못했어요' };
 
@@ -290,7 +340,9 @@ export function renderThread(container, room, handlers) {
   let group = null;
   // KakaoTalk's own marker stands in for the panel's, so the thread never shows two.
   const marked = room.messages.some(isReadMarker);
+  const cardPhotos = cardPhotoIndices(room.messages);
   room.messages.forEach((message, index) => {
+    if (cardPhotos.has(index)) return;
     if (index === room.firstUnreadIndex && !marked) { out.push(element('div', 'unread-line', '여기서부터 안 읽은 메시지')); group = null; }
     if (isReadMarker(message)) { out.push(element('div', 'unread-line', message.text)); group = null; return; }
     if (message.kind === 'date') {
@@ -320,6 +372,11 @@ export function renderThread(container, room, handlers) {
     // Like KakaoTalk, the time sits beside each message that shows one there (the last of a minute).
     const item = element('div', 'item');
     item.dataset.at = String(index);
+    if (message.buttons) {
+      item.append(channelCard(message, cardPhotos.has(index - 1) ? room.messages[index - 1] : null, room, handlers), meta(message, true));
+      group.node.append(item);
+      return;
+    }
     const tail = message.time || message.unreadCount > 0 ? meta(message, true, 'meta-inline') : null;
     const body = content(message, room, handlers, tail);
     item.append(body);

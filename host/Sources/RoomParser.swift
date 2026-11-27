@@ -332,6 +332,24 @@ func safeToPressReturn(focusedRole: String?, inListWindow: Bool) -> Bool {
     return !["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(role)
 }
 
+// What of the message area is not under another part of the window: a bar across its top or bottom edge (less than a
+// third of its height) takes that edge's strip away; anything inside is part of the messages' own drawing.
+func uncoveredViewport(_ viewport: CGRect, covers: [CGRect]) -> CGRect {
+    var top = viewport.minY, bottom = viewport.maxY
+    for cover in covers where cover.intersects(viewport) && cover.width >= 40 && cover.height < viewport.height / 3 {
+        if cover.minY <= viewport.minY + 2 { top = max(top, cover.maxY) }
+        else if cover.maxY >= viewport.maxY - 2 { bottom = min(bottom, cover.minY) }
+    }
+    return CGRect(x: viewport.minX, y: top, width: viewport.width, height: max(0, bottom - top))
+}
+
+// Focus may move off the list's search field onto the list only while the user is not in KakaoTalk, so nothing they
+// type is cut off; a room window's input never gives up focus to an open.
+func mayMoveFocusToList(focusedRole: String?, inListWindow: Bool, kakaoFrontmost: Bool) -> Bool {
+    guard inListWindow, !kakaoFrontmost, let role = focusedRole else { return false }
+    return ["AXTextField", "AXSearchField", "AXComboBox"].contains(role)
+}
+
 struct RoomRegistry<Window> {
     struct Entry {
         let window: Window
