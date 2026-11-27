@@ -143,6 +143,9 @@ func captureWindow(pid: pid_t, frame: CGRect, number: CGWindowID? = nil) throws 
             configuration.width = Int(frame.width * scale)
             configuration.height = Int(frame.height * scale)
             configuration.showsCursor = false
+            // A window with a child (a channel room's menu panel) is otherwise captured together with it, scaled down
+            // to fit, so every frame lands in the wrong place (2026-11-27: 0.54×, 176 pt to the right).
+            if #available(macOS 14.2, *) { configuration.includeChildWindows = false }
             let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
             box.set(.success((image, scale)))
         } catch {

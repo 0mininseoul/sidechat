@@ -1,5 +1,6 @@
 import { mergeThread } from './thread-merge.mjs';
 import { checkAttachment, MAX_ATTACHMENTS } from './compose.mjs';
+import { quotedIndex } from './reply-find.mjs';
 
 // Errors after which the room can no longer be read or written; anything else is shown and retried.
 const HALT = new Set(['ROOM_UNAVAILABLE', 'ROOM_MISMATCH', 'ROOM_TOKEN_INVALID', 'DISCONNECTED', 'CONNECT_FAILED', 'TIMEOUT', 'INVALID_RESPONSE', 'FOCUS_GUARD']);
@@ -12,10 +13,13 @@ const RETRY_MS = 1500;
 const idle = () => ({
   status: 'idle', chatId: null, title: '', members: null, messages: [], firstUnreadIndex: -1,
   draft: '', draftNotice: null, outbox: [], attachments: [], attachError: null,
-  images: {}, previews: {}, dates: {}, replies: {}, kept: false, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
+  images: {}, previews: {}, dates: {}, replies: {}, replyJump: null, kept: false, loading: false, loadingOlder: false, atStart: false, error: null, canSend: false,
 });
 
 const TIMED_KINDS = new Set(['text', 'photo', 'video', 'emoticon', 'file']);
+// How many pages of older messages a tap on a reply's quote reads while looking for the original.
+const JUMP_PAGES = 8;
+const JUMP_NOTICE_MS = 3000;
 
 // KakaoTalk shows a time on the last message of each minute, so a room with none means a format this build cannot read.
 // How a message reads when a sent one is matched against the room, as the host compares them.
@@ -437,6 +441,28 @@ export class RoomModel {
         this.#setTimer(() => { if (generation === this.#generation && wanted()) void this.ensureReply(replyId, wanted, true); }, RETRY_MS);
       }
     });
+  }
+
+  // A tap on a reply's quote looks for the message it answers among those read, then reads older pages, a few at most.
+  // Resolves to that message's index, or -1 with a short notice.
+  async findQuoted(replyId) {
+    const entry = this.#state.replies[replyId];
+    if (!this.#token || this.#state.kept || entry?.status !== 'ready' || this.#state.replyJump?.status === 'finding') return -1;
+    const generation = this.#generation;
+    this.#set({ replyJump: { replyId, status: 'finding' } });
+    for (let page = 0; ; page++) {
+      const messages = this.#state.messages;
+      const index = quotedIndex(messages, messages.findIndex(m => m.replyId === replyId), entry);
+      if (generation !== this.#generation) return -1;
+      if (index >= 0) { this.#set({ replyJump: null }); return index; }
+      if (page >= JUMP_PAGES || this.#state.atStart || this.#halted) break;
+      await this.loadOlder();
+      if (generation !== this.#generation) return -1;
+      if (this.#state.error) break;
+    }
+    this.#set({ replyJump: { replyId, status: 'missing' } });
+    this.#setTimer(() => { if (generation === this.#generation && this.#state.replyJump?.status === 'missing') this.#set({ replyJump: null }); }, JUMP_NOTICE_MS);
+    return -1;
   }
 
   async ensurePreview(url) {

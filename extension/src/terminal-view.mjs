@@ -1,6 +1,6 @@
 import { element } from './view-list.mjs';
 import { messageParts } from './message-parts.mjs';
-import { SENDING_TEXT, isReadMarker, linkedText, looksCut, photo, replyLabel, whenSeen, outboxText } from './view-room.mjs';
+import { SENDING_TEXT, isReadMarker, jumpOnTap, linkedText, looksCut, photo, replyLabel, whenSeen, outboxText } from './view-room.mjs';
 
 // The room as plain lines, for a screen someone else might glance at. No photo is drawn or even read until its [사진]
 // is pressed. Date dividers are still read once in view, since they show only a date.
@@ -64,6 +64,7 @@ function lineFor(line, room, handlers, opened) {
   if (line.message.replyId) {
     const { to, quote } = replyLabel(line.message, room);
     const row = element('div', 'term-reply', `  ↳ ${to}${quote ? `: ${quote}` : ''}`);
+    if (room.replies?.[line.message.replyId]?.status === 'ready' && quote && handlers.onJump) jumpOnTap(row, () => handlers.onJump(line.message.replyId));
     if (!room.replies?.[line.message.replyId] && handlers.onReply) whenSeen(handlers, row, [`reply:${line.message.replyId}`], () => handlers.onReply(line.message.replyId));
     out.push(row);
   }
@@ -122,7 +123,9 @@ export function renderTerminal(container, room, handlers, opened) {
       return;
     }
     if (message.kind === 'system') { out.push(element('div', 'term-dim', message.text ?? '')); return; }
-    out.push(...lineFor(line, room, handlers, opened));
+    const nodes = lineFor(line, room, handlers, opened);
+    if (nodes[0]) nodes[0].dataset.at = String(index);
+    out.push(...nodes);
   });
   for (const item of room.outbox) {
     const label = SENDING_TEXT[item.status];

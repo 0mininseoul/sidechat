@@ -215,6 +215,15 @@ export function replyLabel(message, room) {
   return { to: entry.to ? `${entry.to}에게 답장` : '답장', quote: entry.quote ?? '' };
 }
 
+export function jumpOnTap(node, jump) {
+  node.classList.add('jumps');
+  node.setAttribute('role', 'button');
+  node.tabIndex = 0;
+  node.title = '원글로 이동';
+  node.addEventListener('click', jump);
+  node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); jump(); } });
+}
+
 function replyBlock(message, room, handlers) {
   const { to, quote } = replyLabel(message, room);
   const block = element('div', 'reply');
@@ -227,6 +236,8 @@ function replyBlock(message, room, handlers) {
     open.addEventListener('click', () => handlers.onShow(message.replyId));
     block.append(open);
   } else if (quote) block.append(element('div', 'reply-quote', quote));
+  // Like KakaoTalk, a tap on a quote that was read goes to the message it answers.
+  if (entry?.status === 'ready' && quote && handlers.onJump) jumpOnTap(block, () => handlers.onJump(message.replyId));
   if (!room.replies?.[message.replyId] && handlers.onReply) whenSeen(handlers, block, [`reply:${message.replyId}`], () => handlers.onReply(message.replyId));
   return block;
 }
@@ -294,6 +305,7 @@ export function renderThread(container, room, handlers) {
     if (message.kind === 'system') { out.push(element('div', 'system', message.text ?? '')); group = null; return; }
     if (message.mine) {
       const row = element('div', 'mine');
+      row.dataset.at = String(index);
       row.append(meta(message, true), content(message, room, handlers));
       out.push(row);
       group = null;
@@ -307,6 +319,7 @@ export function renderThread(container, room, handlers) {
     }
     // Like KakaoTalk, the time sits beside each message that shows one there (the last of a minute).
     const item = element('div', 'item');
+    item.dataset.at = String(index);
     const tail = message.time || message.unreadCount > 0 ? meta(message, true, 'meta-inline') : null;
     const body = content(message, room, handlers, tail);
     item.append(body);

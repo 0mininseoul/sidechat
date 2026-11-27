@@ -684,3 +684,51 @@ test('a room opened before shows what it showed at once; the first read replaces
   assert.equal(room.state.draft, '먼저 쓴 글', 'what was written meanwhile stays');
   assert.equal(room.state.canSend, true);
 });
+
+test('a tap on a quote finds the original among the messages read, without reading KakaoTalk again', async () => {
+  const { adapter, room } = setup();
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('원래 글입니다'), message('답', { replyId: 'r1' })], atStart: false })];
+  await room.open(chatA);
+  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '원래 글입니다' })];
+  await room.ensureReply('r1');
+  const reads = names(adapter).filter(name => name === 'readRoom').length;
+  assert.equal(await room.findQuoted('r1'), 0);
+  assert.equal(names(adapter).filter(name => name === 'readRoom').length, reads);
+  assert.equal(room.state.replyJump, null);
+});
+
+test('an original further up is found by reading older pages', async () => {
+  const { adapter, room } = setup();
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), message('답', { replyId: 'r1' })], atStart: false })];
+  await room.open(chatA);
+  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '한참 전의 글' })];
+  await room.ensureReply('r1');
+  adapter.next.readRoom = [
+    () => Promise.resolve({ messages: [message('y'), message('a')], atStart: false }),
+    () => Promise.resolve({ messages: [message('한참 전의 글'), message('x'), message('y')], atStart: false }),
+  ];
+  assert.equal(await room.findQuoted('r1'), 0);
+  assert.deepEqual(room.state.messages.map(m => m.text), ['한참 전의 글', 'x', 'y', 'a', '답']);
+});
+
+test('an original not found says so for a moment, after a few pages at most', async () => {
+  const { adapter, room, timers } = setup();
+  adapter.next.readRoom = [() => Promise.resolve({ messages: [message('a'), message('답', { replyId: 'r1' })], atStart: false })];
+  await room.open(chatA);
+  adapter.next.getReply = [() => Promise.resolve({ to: '합성', quote: '없는 글입니다' })];
+  await room.ensureReply('r1');
+  let page = 0;
+  adapter.defaults.readRoom = (token, where) => where === 'older' ? { messages: [message(`p${++page}`), message(page === 1 ? 'a' : `p${page - 1}`)], atStart: false } : { messages: [message('a'), message('답', { replyId: 'r1' })], atStart: false };
+  assert.equal(await room.findQuoted('r1'), -1);
+  assert.equal(page, 8, 'eight older pages at most');
+  assert.deepEqual(room.state.replyJump, { replyId: 'r1', status: 'missing' });
+  timers.fire();
+  assert.equal(room.state.replyJump, null);
+});
+
+test('a quote not read yet is not looked for', async () => {
+  const { room } = setup();
+  await room.open(chatA);
+  assert.equal(await room.findQuoted('r9'), -1);
+  assert.equal(room.state.replyJump, null);
+});

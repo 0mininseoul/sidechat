@@ -32,6 +32,7 @@ const roomAdapter = Object.fromEntries(Object.keys(kakao).map(name => [name, (..
 const room = new RoomModel({ adapter: roomAdapter, listModel: model });
 const session = chromeApi?.storage?.session;
 
+const jumpNotices = { finding: '원글을 찾고 있어요.', missing: '원글을 찾지 못했어요. 더 지난 메시지이거나 지워졌을 수 있어요.' };
 const attachErrors = { type: '사진만 보낼 수 있어요. (JPEG·PNG·HEIC·GIF·WebP)', size: '사진은 한 장에 20MB까지 보낼 수 있어요.', count: '한 번에 10장까지 보낼 수 있어요.' };
 const bannerActions = {
   accessibility: ['손쉬운 사용 설정 열기', () => { void bridge.request('openAccessibilitySettings').catch(() => {}); }],
@@ -197,6 +198,30 @@ new ResizeObserver(([entry]) => {
   if (theme !== 'terminal') fitBubbles($('thread'));
 }).observe($('thread-body'));
 
+// The message a tap on a reply's quote went to stays marked for a moment, through the redraws that come meanwhile.
+const FOUND_MS = 1600;
+let found = null;
+const messageKey = m => JSON.stringify([m.mine, m.sender, m.time, m.text]);
+function markFound(state) {
+  if (!found) return null;
+  const elapsed = Date.now() - found.at;
+  if (elapsed >= FOUND_MS) { found = null; return null; }
+  const index = state.messages.findIndex(m => messageKey(m) === found.key);
+  const node = index >= 0 ? $('thread').querySelector(`[data-at="${index}"]`) : null;
+  if (node) { node.style.animationDelay = `-${elapsed}ms`; node.classList.add('found'); }
+  return node;
+}
+async function jumpToQuoted(replyId) {
+  const index = await room.findQuoted(replyId);
+  const message = index >= 0 ? room.state.messages[index] : null;
+  if (!message) return;
+  found = { key: messageKey(message), at: Date.now() };
+  const node = markFound(room.state);
+  if (!node) return;
+  stuckToBottom = false;
+  node.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
 function renderRoom(state) {
   const body = $('thread-body');
   const thread = $('thread');
@@ -234,6 +259,7 @@ function renderRoom(state) {
     onReply: replyId => void room.ensureReply(replyId, wanted(`reply:${replyId}`)),
     whenSeen: (node, keys, load) => { loaders.set(node, { keys, load }); seen.observe(node); },
     onShow: itemId => void room.showInKakao(itemId),
+    onJump: replyId => void jumpToQuoted(replyId),
     onCaptureSettings: () => void room.openCaptureSettings(),
     onOpenLink: openLink,
     onChange: () => renderRoom(room.state),
@@ -246,6 +272,7 @@ function renderRoom(state) {
   else body.scrollTop = previousTop;
   $('new-messages').hidden = atBottom || thread.childElementCount <= previousCount;
   lastFirstKey = firstKey;
+  markFound(state);
   const editing = document.activeElement === $('message');
   if (!editing || $('message').value !== state.draft) {
     if ($('message').value !== state.draft) { $('message').value = state.draft; resizeComposer(); }
@@ -256,7 +283,8 @@ function renderRoom(state) {
   // A message on its way does not hold the next one back; they go out in order (spec 7.21).
   $('send').disabled = !state.canSend || (!state.draft.trim() && !state.attachments.length);
   renderTray($('tray'), state.attachments, id => room.removeAttachment(id));
-  const notice = state.attachError ? attachErrors[state.attachError] : state.draftNotice ? '카카오톡에서 입력 내용이 바뀌어 다시 채웠어요.' : '';
+  const notice = state.attachError ? attachErrors[state.attachError] : state.draftNotice ? '카카오톡에서 입력 내용이 바뀌어 다시 채웠어요.'
+    : state.replyJump ? jumpNotices[state.replyJump.status] : '';
   $('notice').hidden = !notice;
   $('notice').textContent = notice;
 }

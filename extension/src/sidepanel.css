@@ -173,6 +173,12 @@ button.chip:hover { background: var(--hover); color: var(--text); }
 .reply-to { color: var(--text-2); font-weight: 600; }
 .reply-open { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .reply-open:hover { text-decoration: underline; }
+.reply.jumps, .term-reply.jumps { cursor: pointer; border-radius: 2px; }
+.reply.jumps:hover .reply-quote, .term-reply.jumps:hover { color: var(--text-2); }
+.reply.jumps:focus-visible, .term-reply.jumps:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[data-at].found { animation: found 1.6s ease-out; border-radius: 8px; }
+@keyframes found { 0%, 40% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { [data-at].found { animation: none; outline: 2px solid var(--accent); outline-offset: 2px; } }
 .reply-quote { color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all; overflow-wrap: anywhere; }
 .chip-box { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 14px; background: var(--hover); font-size: 13px; color: var(--text-2); }
 .chip-box button { border: 0; border-radius: 9px; padding: 3px 8px; background: var(--composer); color: var(--text); font-size: 12px; box-shadow: 0 0 0 1px var(--composer-edge); }
